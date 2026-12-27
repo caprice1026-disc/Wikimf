@@ -73,6 +73,7 @@ let activities = [
     source: 'chrome_extension',
   },
 ];
+let pendingPrivacyPatch;
 let privacy = {
   collection_enabled: false,
   consent_version: null,
@@ -112,6 +113,7 @@ const earned = [
     target: 1,
   },
 ];
+let allEarned = false;
 const goals = [
   {
     id: 'reading-hour',
@@ -210,6 +212,7 @@ await page.route('**/api/v1/**', async (route) => {
         false,
         'PATCH omits unset consent instead of sending null'
       );
+      if (pendingPrivacyPatch) await pendingPrivacyPatch.promise;
       privacy = { ...privacy, ...request.postDataJSON() };
     }
     body = privacy;
@@ -297,7 +300,7 @@ await page.route('**/api/v1/**', async (route) => {
           earned: records.length > 0,
           progress: records.length ? 1 : 0,
         })),
-        ...goals,
+        ...goals.map((item) => (allEarned ? { ...item, earned: true, progress: item.target } : item)),
       ],
     };
   else if (path === '/me/identities') body = { items: identities };
@@ -384,7 +387,10 @@ try {
       '/app'
     );
   }
-  assert.equal(requests.slice(loginStart).some(item => item.path === '/me/privacy'), false);
+  assert.equal(
+    requests.slice(loginStart).some((item) => item.path === '/me/privacy'),
+    false
+  );
   authenticated = true;
   await page.goto(`${base}/app`);
   await page.getByRole('heading', { name: 'Reading journal', exact: true }).waitFor();
@@ -392,6 +398,13 @@ try {
   await page.getByRole('link', { name: article.title }).waitFor();
   await page.locator('.daily-column').last().waitFor();
   assert.equal(await page.locator('.stat-rail dd').count(), 4);
+  assert.equal(await page.locator('.overview-search input').getAttribute('autocomplete'), 'off');
+  assert.deepEqual(await page.locator('.stat-rail dt span').allTextContents(), [
+    '現在',
+    '現在',
+    '直近7日',
+    '直近7日',
+  ]);
   assert.equal(await page.locator('.daily-column').count(), 7);
   assert.equal(
     await page.getByRole('link', { name: /曜日の読書時間.*分.*この日に読み始めた記事を見る/ }).count(),
@@ -471,6 +484,14 @@ try {
       .getByText('手動で状態を変えても読書時間や称号の進捗は増えません。', { exact: false })
       .count()
   );
+  await page.getByText('1 / 3 獲得').waitFor();
+  allEarned = true;
+  await page.reload();
+  await page.getByText('すべての称号を獲得しました。').waitFor();
+  await page.getByText('3 / 3 獲得').waitFor();
+  assert.equal(await page.getByText('次の一歩').count(), 0);
+  assert.equal(await page.getByText(/次の称号まで/).count(), 0);
+  allEarned = false;
   for (const [path, title, name] of [
     ['activity', 'Activity', 'activity'],
     ['stats', 'Statistics', 'stats'],
@@ -562,6 +583,7 @@ try {
   const deleteButton = page.getByRole('button', { name: 'この記事を履歴から削除' });
   await deleteButton.focus();
   await deleteButton.press('Enter');
+  assert.equal(await page.locator('dialog .success-notice').count(), 0);
   await page.getByRole('dialog').getByRole('button', { name: 'キャンセル' }).click();
   assert.ok(
     await deleteButton.evaluate((button) => button === document.activeElement),
@@ -577,8 +599,29 @@ try {
   assert.equal(await page.getByRole('link', { name: article.title }).count(), 0);
 
   await page.goto(`${base}/app/settings/privacy`);
-  await page.getByRole('switch', { name: /総読書時間を公開/ }).check();
-  await page.getByRole('button', { name: '設定を保存', exact: true }).click();
+  const saveSettings = page.getByRole('button', { name: '設定を保存', exact: true });
+  const publishTime = page.getByRole('switch', { name: /総読書時間を公開/ });
+  await saveSettings.waitFor();
+  assert.equal(await saveSettings.isDisabled(), true);
+  await publishTime.check();
+  await page.getByText('未保存の変更があります').waitFor();
+  await publishTime.uncheck();
+  assert.equal(await saveSettings.isDisabled(), true, 'reverting changes disables save');
+  await publishTime.check();
+  pendingPrivacyPatch = Promise.withResolvers();
+  try {
+    await saveSettings.click();
+    await page.getByText('保存しています…').waitFor();
+    assert.equal(
+      await page.getByRole('switch', { name: /全端末からのクラウド記録/ }).isDisabled(),
+      true
+    );
+    assert.equal(await page.getByLabel('タイムゾーン').isDisabled(), true);
+    assert.equal(await saveSettings.isDisabled(), true);
+  } finally {
+    pendingPrivacyPatch.resolve();
+    pendingPrivacyPatch = undefined;
+  }
   await page.getByText('プライバシー設定を保存しました。').waitFor();
   assert.equal(privacy.collection_enabled, false);
   assert.equal(privacy.consent_version, null);
@@ -588,6 +631,7 @@ try {
     'do not overwrite other settings'
   );
   await page.getByRole('switch', { name: /全端末からのクラウド記録/ }).check();
+  assert.equal(await page.locator('.privacy-form .success-notice').count(), 0);
   await page.getByRole('button', { name: '設定を保存', exact: true }).click();
   await page.getByText('プライバシー設定を保存しました。').waitFor();
   assert.equal(privacy.consent_version, 'privacy-v1');
@@ -598,9 +642,30 @@ try {
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: /JSON をダウンロード/ }).click();
   assert.ok((await download).suggestedFilename().endsWith('.json'));
+  await page.locator('.export-panel .success-notice').waitFor();
+  await page.getByRole('button', { name: '履歴をすべて削除', exact: true }).click();
+  assert.equal(await page.locator('dialog .success-notice').count(), 0);
+  await page.getByRole('dialog').getByRole('button', { name: 'キャンセル' }).click();
 
   await page.goto(`${base}/app/settings/account`);
   await page.getByRole('button', { name: '解除', exact: true }).waitFor();
+  const name = page.getByRole('textbox', { name: '表示名' });
+  const nameSave = page.getByRole('button', { name: '保存', exact: true });
+  const beforeName = requests.length;
+  await name.fill('  New reader  ');
+  await nameSave.click();
+  await page.getByText('表示名を保存しました。').waitFor();
+  assert.equal(await name.inputValue(), 'New reader');
+  assert.equal(await page.locator('.avatar').textContent(), 'N');
+  assert.deepEqual(mutations.at(-1).body, { display_name: 'New reader' });
+  assert.equal(
+    requests.slice(beforeName).some((req) => req.path === '/me'),
+    false
+  );
+  await name.fill('Reader fixture');
+  assert.equal(await page.getByText('表示名を保存しました。').count(), 0);
+  await nameSave.click();
+  await page.getByText('表示名を保存しました。').waitFor();
   assert.equal(await page.getByRole('button', { name: '解除', exact: true }).isDisabled(), true);
   await page.getByRole('button', { name: '端末を解除', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: '解除する', exact: true }).click();
@@ -703,17 +768,32 @@ try {
   await page.waitForURL(/America%2FNew_York/);
   await page.getByRole('group', { name: 'America/New_York の日別読書時間' }).waitFor();
   assert.equal(await page.locator('.daily-bar').count(), 7, 'include days without reading');
+  const recordedDays = page.getByText('読書記録のある日だけを表示しています。');
+  assert.equal(await recordedDays.count(), 0);
   const month = page.getByRole('radio', { name: '直近30日' });
   await month.click();
   await page.locator('.stat-rail dt').filter({ hasText: '直近30日' }).first().waitFor();
+  await recordedDays.waitFor();
+  await page.getByRole('heading', { name: '直近30日の活動' }).waitFor();
   assert.ok(await month.isChecked());
   assert.equal(new URL(page.url()).searchParams.get('period'), '30d');
   await page.getByRole('radio', { name: '全期間' }).click();
   await page.locator('.stat-rail dt').filter({ hasText: '全期間' }).first().waitFor();
   assert.equal(new URL(page.url()).searchParams.get('period'), 'all');
+  await recordedDays.waitFor();
   const allTime = new URLSearchParams(requests.findLast((item) => item.path === '/me/stats').query);
   assert.equal(allTime.get('timezone'), 'America/New_York');
   assert.ok(!allTime.has('from') && !allTime.has('to'), 'all-time selection clears both boundaries');
+
+  await page.getByRole('radio', { name: '今日' }).click();
+  await page.getByRole('heading', { name: '今日の活動' }).waitFor();
+  assert.deepEqual(await page.locator('.stat-rail dt span').allTextContents(), [
+    '現在',
+    '現在',
+    '今日',
+    '今日',
+  ]);
+  assert.equal(await recordedDays.count(), 0);
 
   const publicStart = requests.length;
   await page.goto(`${base}/u/public-fixture`);
@@ -799,6 +879,10 @@ try {
   await page.getByRole('button', { name: 'ライトモードに切り替え' }).click();
   await page.getByRole('link', { name: 'ライブラリを検索' }).click();
   await page.locator('#library-search:focus').waitFor();
+  assert.equal(await page.locator('#library-search').getAttribute('autocomplete'), 'off');
+  for (const input of await page.locator('.filter-bar input, .filter-bar select').all()) {
+    assert.ok(await input.evaluate((el) => parseFloat(getComputedStyle(el).fontSize) >= 16));
+  }
   await page.getByRole('link', { name: article2.title }).waitFor();
   assert.equal(
     await page.locator('body').evaluate((el) => el.scrollWidth > window.innerWidth),
@@ -893,6 +977,9 @@ try {
     'system-appearance',
     'daily-chart-activity-filter',
     'overview-library-search',
+    'search-disables-browser-autocomplete',
+    'current-vs-period-and-recorded-days',
+    'achievement-count-and-completion',
     'compact-search-focus',
     'empty-device-link',
     'chart-guidance',
@@ -903,6 +990,10 @@ try {
     'draft-search-filters',
     'invalid-date-recovery',
     'privacy-changes-only',
+    'privacy-saves-lock-inputs-and-clear-status',
+    'display-name-updates-without-session-reload',
+    'confirmation-notices-are-isolated',
+    'compact-filter-input-size',
     'dialog-focus-restored',
     'auth-required',
     'manual-auto-state',

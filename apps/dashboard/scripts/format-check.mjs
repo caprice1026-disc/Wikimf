@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import {
   coveragePercent,
   isCalendarDate,
+  libraryDate,
+  activityDates,
   dateTime,
   duration,
   localDate,
@@ -13,6 +15,13 @@ import {
 } from '../src/format.ts';
 
 assert.equal(zonedMidnight('2026-10-04', 'Asia/Tokyo'), '2026-10-03T15:00:00.000Z');
+assert.deepEqual(activityDates('2026-03-08', '2026-03-08', 'America/New_York'), {
+  from: '2026-03-08T05:00:00.000Z',
+  to: '2026-03-09T04:00:00.000Z',
+});
+assert.ok(activityDates('2026-03-08', '2026-03-07', 'UTC').error);
+assert.ok(activityDates('0001-01-01', '', 'Asia/Tokyo').error);
+assert.ok(activityDates('', '9999-12-31', 'UTC').error);
 const springStart = Date.parse(zonedMidnight('2026-03-08', 'America/New_York'));
 const springEnd = Date.parse(zonedMidnight('2026-03-09', 'America/New_York'));
 assert.equal(springEnd - springStart, 23 * 3_600_000, 'DST spring day is 23 hours');
@@ -25,6 +34,8 @@ assert.equal(today.get('to'), '2026-10-04T15:00:00.000Z');
 assert.equal(periodQuery('all', 'UTC').has('from'), false);
 assert.equal(validTimezone('Invalid/Zone', 'Asia/Tokyo'), 'Asia/Tokyo');
 assert.equal(validTimezone('+09:00', 'Asia/Tokyo'), 'Asia/Tokyo');
+assert.equal(validTimezone('asia/tokyo', 'UTC'), 'Asia/Tokyo');
+assert.equal(zonedMidnight('0099-01-01', 'UTC'), '0099-01-01T00:00:00.000Z');
 assert.ok(isCalendarDate('2024-02-29'));
 for (const date of ['2026-02-30', '2026-02-29', '2026-02-00', '2026-3-1', '0000-01-01', '']) {
   assert.equal(isCalendarDate(date), false, date);
@@ -46,6 +57,9 @@ assert.equal(duration(60 * 60000), '1時間');
 assert.equal(duration(69 * 60000), '1時間9分');
 assert.equal(dateTime(undefined, 'UTC'), '記録なし');
 const newYear = new Date('2026-12-31T15:05:00Z');
+assert.equal(libraryDate('2026-12-31T14:57:00Z', 'Asia/Tokyo', newYear), '2026-12-31');
+assert.equal(libraryDate('2026-12-31T15:01:00Z', 'Asia/Tokyo', newYear), '1月1日');
+assert.equal(libraryDate(null, 'UTC', newYear), '記録なし');
 assert.equal(localDate(newYear, 'Asia/Tokyo'), '2027-01-01');
 assert.equal(readingDate('2026-12-31T14:57:00Z', 'Asia/Tokyo', newYear), '昨日 23:57');
 assert.equal(readingDate('2026-12-31T14:57:00Z', 'UTC', newYear), '今日 14:57');

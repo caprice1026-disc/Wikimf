@@ -1,24 +1,20 @@
-import { useEffect, useLayoutEffect, useState } from 'react';
-import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { mutate, safeWikipediaUrl } from './api';
-import { useMutation, useResource } from './hooks';
+import { useLayoutEffect, useState } from 'react';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { useResource } from './hooks';
 import {
   dateTime,
   duration,
-  isCalendarDate,
+  activityDates,
+  libraryDate,
   localDate,
   number,
   periodQuery,
-  shiftDate,
   validTimezone,
   weekEndingOn,
-  zonedMidnight,
 } from './format';
 import {
-  ConfirmDialog,
   DailyBars,
   EmptyState,
-  MutationNotice,
   PageHeader,
   ReadingRow,
   Resource,
@@ -72,7 +68,6 @@ function Pagination({
             const next = new URLSearchParams(params);
             next.set('cursor', nextCursor);
             setParams(next);
-            window.scrollTo({ top: 0 });
           }}
         >
           次のページ →
@@ -144,6 +139,7 @@ export function LibraryPage() {
             <input
               id="library-search"
               type="search"
+              autoComplete="off"
               placeholder="記事タイトルを探す"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
@@ -224,7 +220,7 @@ export function LibraryPage() {
                       dateTime={item.last_read_at || undefined}
                       title={dateTime(item.last_read_at, timezone)}
                     >
-                      {dateTime(item.last_read_at, timezone, true)}
+                      {libraryDate(item.last_read_at, timezone)}
                     </time>
                     <div>
                       <strong>{duration(item.active_ms)}</strong>
@@ -260,20 +256,14 @@ export function ActivityPage() {
   const timezone = useTimezone();
   const from = params.get('from') || '';
   const to = params.get('to') || '';
-  const invalid = (from && !isCalendarDate(from)) || (to && !isCalendarDate(to));
-  const dateError = invalid
-    ? '日付を確認してください。'
-    : from && to && from > to
-      ? '終了日は開始日以降の日付を選んでください。'
-      : '';
+  const range = activityDates(from, to, timezone);
+  const dateError = range.error;
   const query = new URLSearchParams(params);
   query.set('limit', '50');
   query.delete('from');
   query.delete('to');
-  if (!dateError) {
-    if (from) query.set('from', zonedMidnight(from, timezone));
-    if (to) query.set('to', zonedMidnight(shiftDate(to, 1), timezone));
-  }
+  if (range.from) query.set('from', range.from);
+  if (range.to) query.set('to', range.to);
   const value = useResource<Page<Activity>>(dateError ? null : `/me/activities?${query}`);
   return (
     <>
@@ -410,7 +400,7 @@ export function StatsPage() {
           <>
             <StatRail stats={data} period={label} />
             <p className="rail-caption">
-              記事数と読了数は現在の状態を示します。期間を変えると読書時間と推定文字数が変わります。
+              記事数と読了数は選んだ言語での現在の合計です。期間を変えると、読書時間と推定文字数が変わります。
             </p>
             {data.pending_recalculation && (
               <p className="warning-note" role="status">
@@ -421,6 +411,9 @@ export function StatsPage() {
               <div>
                 <section className="panel">
                   <h2>日ごとの読書時間</h2>
+                  {(period === '30d' || period === 'all') && data.daily.length > 0 && (
+                    <p className="muted small">読書記録のある日だけを表示しています。</p>
+                  )}
                   <DailyBars
                     daily={
                       period === '7d' && data.daily.length
@@ -450,14 +443,14 @@ export function StatsPage() {
               </div>
               <div>
                 <section className="panel">
-                  <h2>期間の活動</h2>
+                  <h2>{label}の活動</h2>
                   <dl className="data-list">
                     <div>
                       <dt>読書回数</dt>
                       <dd>{number(data.activity.activity_count)} 回</dd>
                     </div>
                     <div>
-                      <dt>計測できた記事</dt>
+                      <dt>読み始めた記事</dt>
                       <dd>{number(data.activity.qualified_article_count)} 記事</dd>
                     </div>
                   </dl>
@@ -489,171 +482,5 @@ export function StatsPage() {
         )}
       </Resource>
     </>
-  );
-}
-
-export function ArticlePage() {
-  const location = useLocation();
-  const previous = location.state?.returnTo;
-  const returnTo =
-    typeof previous === 'string' && /^\/app(?:\/(?:library|activity))?(?:\?|$)/.test(previous)
-      ? previous
-      : '/app/library';
-  const returnLabel = returnTo.startsWith('/app/activity')
-    ? 'Activity'
-    : returnTo.startsWith('/app/library')
-      ? 'Library'
-      : 'Overview';
-  const { articleId } = useParams();
-  const timezone = useTimezone();
-  const value = useResource<ReadingRecord>(`/me/articles/${articleId}`);
-  const mutation = useMutation();
-  const navigate = useNavigate();
-  const [confirm, setConfirm] = useState(false);
-  const [selection, setSelection] = useState<ReadingState>('viewed');
-  useEffect(() => {
-    if (value.data) setSelection(value.data.effective_state);
-  }, [value.data]);
-  const statePath = `/me/articles/${articleId}/state`;
-  function returnToList() {
-    navigate(returnTo, { replace: true, state: { restoreScroll: true } });
-  }
-  async function saveState() {
-    if (
-      await mutation.run(
-        () => mutate(statePath, 'PUT', { state: selection }),
-        '読書状態を更新しました。'
-      )
-    )
-      value.reload();
-  }
-  async function resetState() {
-    if (!(await mutation.run(() => mutate(statePath, 'DELETE'), '自動推定に戻しました。'))) return;
-    if (value.data?.inferred_state) value.reload();
-    else returnToList();
-  }
-  async function deleteArticleHistory() {
-    if (await mutation.run(() => mutate(`/me/articles/${articleId}/history`, 'DELETE'))) {
-      setConfirm(false);
-      returnToList();
-    }
-  }
-  return (
-    <div className="narrow-page">
-      <Link className="back-link" to={returnTo} state={{ restoreScroll: true }}>
-        ← {returnLabel}
-      </Link>
-      <Resource value={value}>
-        {(data) => (
-          <>
-            <PageHeader
-              title={data.article.title}
-              description={`${data.article.wiki === 'jawiki' ? 'Japanese' : 'English'} Wikipedia · page ${data.article.page_id}`}
-              action={
-                safeWikipediaUrl(data.article.canonical_url) && (
-                  <a
-                    className="button secondary"
-                    href={safeWikipediaUrl(data.article.canonical_url)!}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    Wikipedia で読む ↗
-                  </a>
-                )
-              }
-            />
-            <p className="muted small">
-              Chrome Extension または Android Reader で読むと、wikimf に記録されます。
-            </p>
-            <section className="article-state">
-              <StatusChip state={data.effective_state} />
-              <span>{data.manual_state ? '手動設定' : '自動推定'}</span>
-              <p>
-                {data.manual_state
-                  ? '表示している状態は、自分で設定したものです。読書時間と推定文字数は、自動計測した記録のままです。'
-                  : '表示している状態は、表示状況と読書時間からの自動判定です。手動で変更しても、時間と推定文字数は増えません。'}
-              </p>
-            </section>
-            <div className="article-summary">
-              <div>
-                <strong>{duration(data.active_ms)}</strong>
-                <span>総アクティブ時間</span>
-              </div>
-              <div>
-                <strong>{data.coverage === null ? '—' : number(data.estimated_read_chars)}</strong>
-                <span>推定読書文字数</span>
-              </div>
-              <div>
-                <strong>{number(data.activity_count)}</strong>
-                <span>読書回数</span>
-              </div>
-            </div>
-            <section className="panel">
-              <h2>読書状態を変更</h2>
-              <fieldset className="state-options segments" disabled={mutation.busy}>
-                <legend className="sr-only">読書状態</legend>
-                {Object.entries(stateLabels).map(([state, label]) => (
-                  <label key={state}>
-                    <input
-                      type="radio"
-                      name="state"
-                      value={state}
-                      checked={selection === state}
-                      onChange={() => setSelection(state as ReadingState)}
-                    />
-                    {label}
-                  </label>
-                ))}
-              </fieldset>
-              <div className="inline">
-                <button disabled={mutation.busy} onClick={saveState}>
-                  手動設定を保存
-                </button>
-                <button
-                  className="secondary"
-                  disabled={mutation.busy || !data.manual_state}
-                  onClick={resetState}
-                >
-                  自動推定に戻す
-                </button>
-              </div>
-            </section>
-            <MutationNotice value={mutation} />
-            <section className="history-section">
-              <div className="section-heading">
-                <h2>Reading history</h2>
-              </div>
-              {data.activities?.length ? (
-                data.activities.map((item) => (
-                  <ReadingRow key={item.session_id} item={item} timezone={timezone} context="article" />
-                ))
-              ) : (
-                <p className="muted">自動計測した読書活動はありません。</p>
-              )}
-            </section>
-            <section className="danger-zone">
-              <h2>この記事の履歴を削除</h2>
-              <p>自分の読書活動、手動状態、統計への寄与を削除します。Wikipedia の記事は残ります。</p>
-              <button className="danger outline" onClick={() => setConfirm(true)}>
-                この記事を履歴から削除
-              </button>
-            </section>
-          </>
-        )}
-      </Resource>
-      {confirm && (
-        <ConfirmDialog
-          title="この記事の履歴を削除しますか？"
-          busy={mutation.busy}
-          onClose={() => setConfirm(false)}
-          onConfirm={deleteArticleHistory}
-        >
-          <p>
-            記事の読書活動、手動状態、時間と推定文字数への寄与が消えます。この操作は取り消せません。削除前の端末の未送信記録は、再送されても復活しません。
-          </p>
-          <MutationNotice value={mutation} />
-        </ConfirmDialog>
-      )}
-    </div>
   );
 }

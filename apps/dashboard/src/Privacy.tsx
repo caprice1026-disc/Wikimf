@@ -1,0 +1,220 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { mutate } from './api';
+import { useAuth } from './auth';
+import { useMutation, useResource } from './hooks';
+import { ConfirmDialog, MutationNotice, PageHeader, Resource, TimezoneSelect } from './components';
+import { ReauthenticationPanel, SettingsTabs } from './Settings';
+import type { Identity, Page, Privacy } from './types';
+
+function PrivacyForm({ saved }: { saved: Privacy }) {
+  const { savePrivacy } = useAuth();
+  const mutation = useMutation();
+  const [edits, setEdits] = useState<Partial<Privacy>>({});
+  const draft = { ...saved, ...edits };
+  const changed = Object.keys(edits).length > 0;
+
+  // Removing a reverted choice keeps the PATCH limited to intentional changes.
+  function update<K extends keyof Privacy>(key: K, value: Privacy[K]) {
+    mutation.clear();
+    setEdits((current) => {
+      const next = { ...current, [key]: value };
+      if (value === saved[key]) delete next[key];
+      return next;
+    });
+  }
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (!changed || mutation.busy) return;
+    const changes = { ...edits };
+    if (changes.collection_enabled) changes.consent_version = 'privacy-v1';
+    const success = await mutation.run(() => savePrivacy(changes), 'プライバシー設定を保存しました。');
+    if (success) setEdits({});
+  }
+
+  return (
+    <form className="privacy-form" onSubmit={save}>
+      <fieldset disabled={mutation.busy}>
+        <legend className="sr-only">記録と公開範囲</legend>
+        <section className="panel">
+          <h2>Recording</h2>
+          <label className="toggle-row">
+            <span>
+              <strong>全端末からのクラウド記録</strong>
+              <small>ON にすると、連携端末が読書活動をサーバーへ送信できます。</small>
+            </span>
+            <input
+              type="checkbox"
+              role="switch"
+              checked={draft.collection_enabled}
+              onChange={(event) => update('collection_enabled', event.target.checked)}
+            />
+          </label>
+          <div className="quiet-note plain">
+            <p>
+              非公開でも、同意した記録はサーバーに同期されます。端末内の最近の記事、クラウドの読書履歴、他人への公開は別の設定です。
+            </p>
+            <p>
+              ここで OFF
+              にすると、全端末からの新しい記録受付を止めます。各端末の「記録を一時停止」は、その端末だけを止めます。停止前の未送信記録は、端末で送信または破棄を選んでください。
+            </p>
+            <p>
+              収集するのは記事 ID、表示状況、時間などの読書記録です。本文全文、入力内容、Wikipedia
+              以外の閲覧履歴は収集しません。
+              <br />
+              <small>同意文書: privacy-v1</small>
+            </p>
+          </div>
+          <TimezoneSelect value={draft.timezone} onChange={(value) => update('timezone', value)} />
+        </section>
+        <section className="panel">
+          <h2>Visibility</h2>
+          <p className="muted">
+            履歴と記事一覧は非公開です。公開プロフィールでも、選んだ情報だけを表示します。
+          </p>
+          {(
+            [
+              ['profile_public', '公開プロフィール', 'あなたの表示名のページを公開します。'],
+              [
+                'publish_total_time',
+                '総読書時間を公開',
+                'プロフィールが公開のとき、この合計値を表示します。',
+              ],
+              [
+                'publish_achievements',
+                '称号を公開',
+                'プロフィールが公開のとき、獲得した称号を表示します。',
+              ],
+            ] as const
+          ).map(([key, label, description]) => (
+            <label className="toggle-row" key={key}>
+              <span>
+                <strong>{label}</strong>
+                <small>{description}</small>
+              </span>
+              <input
+                type="checkbox"
+                role="switch"
+                checked={draft[key]}
+                onChange={(event) => update(key, event.target.checked)}
+              />
+            </label>
+          ))}
+        </section>
+      </fieldset>
+      <div className="save-actions">
+        <button disabled={mutation.busy || !changed}>設定を保存</button>
+        <span role="status" className="unsaved">
+          {mutation.busy ? '保存しています…' : changed ? '未保存の変更があります' : ''}
+        </span>
+      </div>
+      <MutationNotice value={mutation} />
+    </form>
+  );
+}
+
+export function PrivacyPage() {
+  const { privacy, refresh } = useAuth();
+  const identities = useResource<Page<Identity>>('/me/identities');
+  const download = useMutation();
+  const deletion = useMutation();
+  const [confirm, setConfirm] = useState<'history' | 'account'>();
+  const navigate = useNavigate();
+  const [authParams] = useSearchParams();
+  useEffect(() => {
+    if (authParams.get('reauth') === 'required') setConfirm(undefined);
+  }, [authParams]);
+  async function exportRecords() {
+    const data = await mutate<unknown>('/me/export', 'POST');
+    const file = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(file);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `wikimf-export-${new Date().toISOString().slice(0, 10)}.json`;
+    anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  async function deleteData() {
+    if (!confirm) return;
+    const account = confirm === 'account';
+    if (
+      await deletion.run(() =>
+        mutate(
+          account ? '/me' : '/me/history',
+          'DELETE',
+          account ? { confirmation: 'DELETE' } : undefined
+        )
+      )
+    ) {
+      setConfirm(undefined);
+      refresh();
+      navigate(account ? '/login' : '/app', { replace: true });
+    }
+  }
+  return (
+    <div className="narrow-page">
+      <PageHeader
+        title="Privacy & data"
+        description="記録するか、何を公開するか。いつでも、自分で選べます。"
+      />
+      <SettingsTabs />
+      <Resource value={identities}>
+        {(data) => <ReauthenticationPanel providers={data.items} />}
+      </Resource>
+      <Resource value={privacy}>{(saved) => <PrivacyForm saved={saved} />}</Resource>
+      <section className="panel export-panel">
+        <h2>Data export</h2>
+        <p className="muted">
+          自分の読書履歴と状態を JSON で保存できます。認証トークンなどの秘密情報は含まれません。
+        </p>
+        <button
+          className="secondary"
+          disabled={download.busy}
+          onClick={() => download.run(exportRecords, 'JSON のダウンロードを開始しました。')}
+        >
+          JSON をダウンロード ↓
+        </button>
+        <MutationNotice value={download} />
+      </section>
+      <section className="danger-zone">
+        <h2>読書履歴をすべて削除</h2>
+        <p>
+          読書活動、手動状態、統計、称号の根拠を削除します。アカウントとログイン方法は残ります。削除前の端末キューは受け付けません。
+        </p>
+        <button className="danger outline" onClick={() => setConfirm('history')}>
+          履歴をすべて削除
+        </button>
+      </section>
+      <section className="danger-zone">
+        <h2>アカウントを削除</h2>
+        <p>読書履歴とアカウントを削除し、すべての Web セッションと端末トークンを失効します。</p>
+        <button className="danger outline" onClick={() => setConfirm('account')}>
+          アカウントを削除
+        </button>
+      </section>
+      {confirm && (
+        <ConfirmDialog
+          title={
+            confirm === 'history' ? 'すべての読書履歴を削除しますか？' : 'アカウントを削除しますか？'
+          }
+          busy={deletion.busy}
+          requireWord={confirm === 'account'}
+          onClose={() => {
+            deletion.clear();
+            setConfirm(undefined);
+          }}
+          onConfirm={deleteData}
+        >
+          <p>
+            {confirm === 'history'
+              ? '読書活動、手動状態、時間・文字数・称号への寄与が消えます。アカウントは残ります。端末が再送する古い履歴は復活しません。'
+              : 'すべての個人記録を削除し、このブラウザと連携端末をログアウトします。'}
+          </p>
+          <p>この操作は取り消せません。</p>
+          <MutationNotice value={deletion} />
+        </ConfirmDialog>
+      )}
+    </div>
+  );
+}

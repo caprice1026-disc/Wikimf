@@ -22,8 +22,7 @@ export const sourceLabel = (source: string) =>
 export function validTimezone(value: string | null, fallback: string) {
   if (!value || /^[+-]/.test(value)) return fallback;
   try {
-    new Intl.DateTimeFormat('en', { timeZone: value });
-    return value;
+    return new Intl.DateTimeFormat('en', { timeZone: value }).resolvedOptions().timeZone;
   } catch {
     return fallback;
   }
@@ -38,6 +37,15 @@ export function localDate(date: Date, timezone: string) {
   }).formatToParts(date);
   return `${parts.find((p) => p.type === 'year')!.value}-${parts.find((p) => p.type === 'month')!.value}-${parts.find((p) => p.type === 'day')!.value}`;
 }
+
+export function libraryDate(value: string | null, timezone: string, now = new Date()) {
+  if (!value || !Number.isFinite(Date.parse(value))) return dateTime(value, timezone);
+  const day = localDate(new Date(value), timezone);
+  return day.slice(0, 4) === localDate(now, timezone).slice(0, 4)
+    ? dateTime(value, timezone, true)
+    : day;
+}
+
 export function shiftDate(value: string, days: number) {
   const date = new Date(`${value}T00:00:00Z`);
   date.setUTCDate(date.getUTCDate() + days);
@@ -94,20 +102,41 @@ export function zonedMidnight(value: string, timezone: string) {
       hourCycle: 'h23',
     }).formatToParts(new Date(result));
     const get = (type: string) => Number(parts.find((p) => p.type === type)!.value);
-    const represented = Date.UTC(
-      get('year'),
-      get('month') - 1,
-      get('day'),
-      get('hour'),
-      get('minute'),
-      get('second')
-    );
-    const next = midnight - (represented - result);
+    // Date.UTC interprets years 0–99 as 1900–1999. Preserve the selected year.
+    const represented = new Date(0);
+    represented.setUTCFullYear(get('year'), get('month') - 1, get('day'));
+    represented.setUTCHours(get('hour'), get('minute'), get('second'));
+    const next = midnight - (represented.getTime() - result);
     if (next === result) break;
     result = next;
   }
   return new Date(result).toISOString();
 }
+// The form includes its last day. The API expects the next local midnight, exclusive.
+export function activityDates(
+  from: string,
+  to: string,
+  timezone: string
+): {
+  error?: string;
+  from?: string;
+  to?: string;
+} {
+  if ((from && !isCalendarDate(from)) || (to && !isCalendarDate(to))) {
+    return { error: '日付を確認してください。' };
+  }
+  if (from && to && from > to) {
+    return { error: '終了日は開始日以降の日付を選んでください。' };
+  }
+  const start = from && zonedMidnight(from, timezone);
+  const end = to && shiftDate(to, 1);
+  // Guard the boundaries of the server's four-digit year range.
+  if (start.startsWith('0000-') || (end && !isCalendarDate(end))) {
+    return { error: '日付を確認してください。' };
+  }
+  return { from: start, to: end && zonedMidnight(end, timezone) };
+}
+
 export function periodQuery(period: string, timezone: string, now = new Date()) {
   const query = new URLSearchParams({ timezone });
   if (period !== 'all') {

@@ -15,7 +15,7 @@ import { Icon } from './icons';
 import type { Achievement, Activity, Page, Stats } from './types';
 
 export function OverviewPage() {
-  const { user, privacy } = useAuth();
+  const { displayName, privacy } = useAuth();
   const timezone = useTimezone();
   const stats = useResource<Stats>(`/me/stats?${periodQuery('7d', timezone)}`);
   const recent = useResource<Page<Activity>>('/me/activities?limit=12');
@@ -28,7 +28,7 @@ export function OverviewPage() {
       <header className="profile-header">
         <h1>Reading journal</h1>
         <div className="profile-line">
-          <span className="profile-name">{user.data?.display_name}</span>
+          <span className="profile-name">{displayName}</span>
           <Link className="privacy-badge" to="/app/settings/privacy">
             <Icon name={isPublic ? 'globe' : 'lock'} />
             {privacy.error
@@ -132,37 +132,50 @@ export function OverviewPage() {
 
 export function AchievementsPage() {
   const value = useResource<Page<Achievement>>('/me/achievements');
+  const items = value.data?.items ?? [];
+  const earned = items.filter((item) => item.earned);
+  const pending = items.filter((item) => !item.earned);
+  const allEarned = earned.length > 0 && pending.length === 0 && !value.data?.next_cursor;
+
   return (
     <>
       <PageHeader
         title="Achievements"
-        description="読書の節目と、次の称号までの進み具合を確認できます。"
+        description={
+          allEarned
+            ? 'すべての称号を獲得しました。'
+            : '読書の節目と、次の称号までの進み具合を確認できます。'
+        }
       />
       <Resource value={value}>
-        {(data) => {
-          const earned = data.items.filter((item) => item.earned);
-          const pending = data.items.filter((item) => !item.earned);
-          return (
-            <>
-              <h2 className="section-label">これまでの節目</h2>
-              {earned.length ? (
-                <Achievements items={earned} />
-              ) : (
-                <EmptyState
-                  title="最初の称号はこれからです"
-                  description="Android Reader や Chrome 拡張で読んだ記録が、称号の対象になります。"
-                  setup={false}
-                />
+        {() => (
+          <>
+            <div className="section-label achievement-heading">
+              <h2>これまでの節目</h2>
+              {items.length > 0 && (
+                <span className="achievement-count">
+                  <Icon name={allEarned ? 'check' : 'award'} />
+                  {earned.length} / {items.length} 獲得
+                </span>
               )}
-              {pending.length > 0 && (
-                <>
-                  <h2 className="section-label">次の一歩</h2>
-                  <Achievements items={pending} />
-                </>
-              )}
-            </>
-          );
-        }}
+            </div>
+            {earned.length ? (
+              <Achievements items={earned} />
+            ) : (
+              <EmptyState
+                title="最初の称号はこれからです"
+                description="Android Reader や Chrome 拡張で読んだ記録が、称号の対象になります。"
+                setup={false}
+              />
+            )}
+            {pending.length > 0 && (
+              <>
+                <h2 className="section-label">次の一歩</h2>
+                <Achievements items={pending} />
+              </>
+            )}
+          </>
+        )}
       </Resource>
       <p className="caption">
         記事の自動判定（閲覧・途中まで・読了）は、表示状況と読書時間から決まります。手動設定だけの記事は自動記録の記事数に含まず、手動で状態を変えても読書時間や称号の進捗は増えません。

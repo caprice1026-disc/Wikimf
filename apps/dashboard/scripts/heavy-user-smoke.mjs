@@ -1,10 +1,13 @@
-// Real Chrome, synthetic GET-only API: list/detail round trips and delayed rows.
+// Synthetic GET-only API for list/detail round trips and delayed rows.
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { chromium } from 'playwright';
+import { chromium, webkit } from 'playwright';
 const base = process.env.DASHBOARD_URL || 'http://127.0.0.1:4173';
 const baseline = process.env.WIKIMF_UX_BASELINE === '1';
-const browser = await chromium.launch({ channel: 'chrome', headless: true });
+const browser =
+  process.env.DASHBOARD_BROWSER === 'webkit'
+    ? await webkit.launch({ headless: true })
+    : await chromium.launch({ channel: 'chrome', headless: true });
 const results = [];
 const rows = Array.from({ length: 50 }, (_, i) => {
   const id = '40000000-0000-4000-8000-' + String(i + 1).padStart(12, '0');
@@ -145,6 +148,23 @@ try {
       await page.waitForFunction((expected) => Math.abs(scrollY - expected) < 8, y, { timeout: 5000 });
       await checkFocus();
     });
+    for (const action of ['pointer', 'keyboard']) {
+      await check(`delayed-return-respects-${action}-focus`, async () => {
+        await openArticle();
+        await page.goBack();
+        await page.locator('.skeleton-list').first().waitFor();
+        const search = page.locator('#library-search');
+        if (action === 'pointer') await search.click();
+        else {
+          await page.locator('main').focus();
+          await page.keyboard.press('Tab');
+        }
+        assert.equal(await search.evaluate((el) => document.activeElement === el), true);
+        await page.locator('.library-row').last().waitFor();
+        assert.equal(await search.evaluate((el) => document.activeElement === el), true);
+        assert.ok(await search.evaluate((el) => el.getBoundingClientRect().top > 0));
+      });
+    }
     await check('empty-library-can-clear-all-filters', async () => {
       await page.goto(base + '/app/library?query=NoMatch&wiki=jawiki&state=completed&sort=title');
       await page.getByRole('heading', { name: '条件に合う記事がありません。' }).waitFor();
@@ -163,9 +183,13 @@ try {
       assert.equal(await page.locator('.back-link').getAttribute('href'), list);
       await page.locator('.back-link').click();
       await page.getByRole('heading', { name: 'Activity', exact: true }).waitFor();
+      // Even a single result must restore focus if the page height stays the same.
+      await page.locator('.reading-row .article-title:focus').waitFor({ timeout: 3000 });
       await page
         .getByRole('button', { name: '検索・絞り込みを解除', exact: true })
         .click({ timeout: 2000 });
+      // React Router writes the URL before the updated controls and list render.
+      await page.getByRole('heading', { name: 'この期間の読書活動はありません。' }).waitFor();
       assert.equal(new URL(page.url()).search, '');
       assert.equal(await page.getByLabel('計測元').inputValue(), '');
       assert.equal(await page.getByLabel('言語').inputValue(), '');

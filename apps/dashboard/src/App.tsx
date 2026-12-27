@@ -10,23 +10,27 @@ import {
   useSearchParams,
 } from 'react-router-dom';
 import { apiUrl, ApiError, safeLoginReturn, setCsrfToken } from './api';
-import { Achievements, EmptyState, ErrorNotice, PageHeader, Resource } from './components';
+import { Achievements, EmptyState, ErrorNotice, Resource } from './components';
 import { useResource } from './hooks';
 import { duration } from './format';
 import { AuthContext, useAuth } from './auth';
-import { BasicShell, AppShell } from './Shell';
+import { BasicShell, AppShell, MorePage } from './Shell';
 import { OverviewPage, AchievementsPage } from './Overview';
-import { ActivityPage, ArticlePage, LibraryPage, StatsPage } from './Records';
-import { AccountPage, PairingPage, PrivacyPage } from './Settings';
+import { ActivityPage, LibraryPage, StatsPage } from './Records';
+import { ArticlePage } from './Article';
+import { AccountPage, PairingPage } from './Settings';
+import { PrivacyPage } from './Privacy';
 import type { Privacy, PublicProfile, User } from './types';
 import journal from './journal.webp';
-import { Icon, type IconName } from './icons';
+import { Icon } from './icons';
 
 export function App() {
   const location = useLocation();
   const needsAuth = location.pathname !== '/' && !location.pathname.startsWith('/u/');
   const user = useResource<User>(needsAuth ? '/me' : null);
-  const privacy = useResource<Privacy>(user.data && location.pathname !== '/login' ? '/me/privacy' : null);
+  const privacy = useResource<Privacy>(
+    user.data && location.pathname !== '/login' ? '/me/privacy' : null
+  );
   useEffect(() => {
     setCsrfToken(user.data?.csrf_token || '');
   }, [user.data]);
@@ -216,32 +220,6 @@ function LoginPage() {
         </p>
       </section>
     </BasicShell>
-  );
-}
-
-function MorePage() {
-  const links: [string, IconName, string, string][] = [
-    ['/app/stats', 'chart', 'Statistics', '期間・言語別の読書統計'],
-    ['/app/achievements', 'award', 'Achievements', '獲得した称号と進み具合'],
-    ['/app/settings/account', 'account', 'Account & devices', 'ログイン方法と連携端末'],
-    ['/app/settings/privacy', 'shield', 'Privacy & data', '公開範囲、記録の停止、保存、削除'],
-  ];
-  return (
-    <div className="narrow-page">
-      <PageHeader title="Your space" description="読書の振り返りとアカウントの管理" />
-      <div className="more-links">
-        {links.map(([to, icon, title, description]) => (
-          <Link to={to} key={to}>
-            <Icon name={icon} />
-            <div>
-              <strong>{title}</strong>
-              <span>{description}</span>
-            </div>
-            <Icon name="chevron" />
-          </Link>
-        ))}
-      </div>
-    </div>
   );
 }
 

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { PageHeader } from './components';
 import { useAuth } from './auth';
 import { Icon, type IconName } from './icons';
 import { usePagePosition } from './usePagePosition';
@@ -81,18 +82,44 @@ export function BasicShell({ children }: { children: ReactNode }) {
   );
 }
 
-const primary: [string, string, IconName][] = [
+type Destination = [path: string, label: string, icon: IconName, description?: string];
+
+const reading: Destination[] = [
   ['/app', 'Overview', 'home'],
   ['/app/library', 'Library', 'library'],
   ['/app/activity', 'Activity', 'history'],
-  ['/app/stats', 'Statistics', 'chart'],
-  ['/app/achievements', 'Achievements', 'award'],
 ];
-const settings: typeof primary = [
-  ['/app/settings/account', 'Account & devices', 'account'],
-  ['/app/settings/privacy', 'Privacy & data', 'shield'],
+const reports: Destination[] = [
+  ['/app/stats', 'Statistics', 'chart', '期間・言語別の読書統計'],
+  ['/app/achievements', 'Achievements', 'award', '獲得した称号と進み具合'],
 ];
-const mobile: typeof primary = [...primary.slice(0, 3), ['/app/settings', 'More', 'more']];
+const settings: Destination[] = [
+  ['/app/settings/account', 'Account & devices', 'account', 'ログイン方法と連携端末'],
+  ['/app/settings/privacy', 'Privacy & data', 'shield', '公開範囲、記録の停止、保存、削除'],
+];
+const primary = [...reading, ...reports];
+const mobile: Destination[] = [...reading, ['/app/settings', 'More', 'more']];
+
+export function MorePage() {
+  const links = [...reports, ...settings];
+  return (
+    <div className="narrow-page">
+      <PageHeader title="Your space" description="読書の振り返りとアカウントの管理" />
+      <div className="more-links">
+        {links.map(([to, title, icon, description]) => (
+          <Link to={to} key={to}>
+            <Icon name={icon} />
+            <div>
+              <strong>{title}</strong>
+              <span>{description}</span>
+            </div>
+            <Icon name="chevron" />
+          </Link>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 function Navigation({
   items,
@@ -100,7 +127,7 @@ function Navigation({
   label,
   className,
 }: {
-  items: typeof primary;
+  items: Destination[];
   current: string;
   label: string;
   className?: string;
@@ -137,6 +164,7 @@ function LibrarySearch() {
         </button>
         <input
           type="search"
+          autoComplete="off"
           name="query"
           maxLength={200}
           placeholder="ライブラリを検索"
@@ -148,11 +176,11 @@ function LibrarySearch() {
 }
 
 export function AppShell() {
-  const { user, privacy } = useAuth();
+  const { user, privacy, displayName } = useAuth();
   const location = useLocation();
   usePagePosition();
   const recording = privacy.data?.collection_enabled ?? user.data?.collection_enabled;
-  const initial = Array.from(user.data?.display_name || 'W')[0];
+  const initial = Array.from(displayName || 'W')[0];
   const current = location.pathname.startsWith('/app/articles/')
     ? typeof location.state?.returnTo === 'string'
       ? location.state.returnTo.split('?')[0]

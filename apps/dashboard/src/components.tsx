@@ -134,7 +134,7 @@ export function StatRail({ stats, period }: { stats: Stats; period: string }) {
       <div>
         <dt>
           <Icon name="book" />
-          記録した記事
+          記録した記事 <span>現在</span>
         </dt>
         <dd>
           {number(library.recorded_article_count)}
@@ -144,7 +144,7 @@ export function StatRail({ stats, period }: { stats: Stats; period: string }) {
       <div>
         <dt>
           <Icon name="check" />
-          現在の読了
+          読了した記事 <span>現在</span>
         </dt>
         <dd>
           {number(library.state_counts.completed)}
@@ -377,13 +377,14 @@ export function WeeklyChart({ daily, timezone }: ChartProps) {
           );
         })}
       </div>
-      <p className="chart-help">曜日を選ぶと、その日に読み始めた記事が開きます。</p>
+      <p className="chart-help">曜日を選ぶと、その日に読み始めた記事の一覧が開きます。</p>
     </figure>
   );
 }
 
 export function DailyBars({ daily, timezone }: ChartProps) {
-  const includeYear = daily.length > 1 && daily[0].date.slice(0, 4) !== daily.at(-1)!.date.slice(0, 4);
+  const year = localDate(new Date(), timezone).slice(0, 4);
+  const includeYear = daily.some((day) => !day.date.startsWith(year));
   const maximum = Math.max(1, ...daily.map((day) => day.active_ms));
   return (
     <div className="daily-bars" role="group" aria-label={`${timezone} の日別読書時間`}>

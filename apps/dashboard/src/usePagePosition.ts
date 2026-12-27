@@ -22,10 +22,11 @@ export function usePagePosition() {
     if (changedPage || anchor) (anchor ?? main).focus({ preventScroll: true });
 
     let restoring = !!saved;
-    const resize = new ResizeObserver(restore);
+    // A single result can replace the skeleton without resizing the main area.
+    const updates = new MutationObserver(restore);
     function cancel() {
       restoring = false;
-      resize.disconnect();
+      updates.disconnect();
     }
     function restore() {
       if (!saved) return;
@@ -40,7 +41,7 @@ export function usePagePosition() {
       else if (!main.querySelector('.skeleton-list')) cancel();
     }
     if (saved) {
-      resize.observe(main);
+      updates.observe(main, { childList: true, subtree: true });
       restore();
     } else if (anchor) {
       anchor.scrollIntoView({ block: 'start' });
@@ -56,12 +57,16 @@ export function usePagePosition() {
     }
     window.addEventListener('scroll', save, { passive: true });
     document.addEventListener('click', save, true);
+    window.addEventListener('keydown', cancel);
+    window.addEventListener('pointerdown', cancel);
     window.addEventListener('wheel', cancel, { passive: true });
     window.addEventListener('touchstart', cancel, { passive: true });
     return () => {
       cancel();
       window.removeEventListener('scroll', save);
       document.removeEventListener('click', save, true);
+      window.removeEventListener('keydown', cancel);
+      window.removeEventListener('pointerdown', cancel);
       window.removeEventListener('wheel', cancel);
       window.removeEventListener('touchstart', cancel);
     };

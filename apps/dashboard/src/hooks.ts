@@ -31,6 +31,10 @@ export function useResource<T>(path: string | null) {
     data: current?.data,
     error: current?.error,
     loading: path !== null && !current,
+    // A successful PATCH returns the full resource. Keep the form mounted.
+    replace: (data: T) => {
+      if (path) setResult({ path, revision, data });
+    },
     reload: () => setRevision((value) => value + 1),
   };
 }
@@ -39,10 +43,13 @@ export function useMutation() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   const [notice, setNotice] = useState('');
-  async function run(action: () => Promise<unknown>, success: string = '') {
-    setBusy(true);
+  function clear() {
     setError(undefined);
     setNotice('');
+  }
+  async function run(action: () => Promise<unknown>, success: string = '') {
+    setBusy(true);
+    clear();
     try {
       await action();
       setNotice(success);
@@ -54,5 +61,5 @@ export function useMutation() {
       setBusy(false);
     }
   }
-  return { busy, error, notice, run };
+  return { busy, error, notice, run, clear };
 }
