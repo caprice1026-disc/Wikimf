@@ -77,6 +77,14 @@ try {
   await page.getByRole('heading', { name: '日ごとの読書時間', exact: true }).waitFor();
   await page.waitForLoadState('networkidle');
   assert.equal(await page.locator('[role=alert]').count(), 0);
+  const allPeriods = page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return url.pathname === '/api/v1/me/stats' && url.searchParams.get('timezone') === 'America/New_York' &&
+      !url.searchParams.has('from') && !url.searchParams.has('to');
+  });
+  await page.getByRole('radio', { name: '全期間' }).click();
+  assert.equal((await allPeriods).status(), 200, 'the all-time request retains the selected timezone');
+  await page.locator('.stat-rail dt').filter({ hasText: '全期間' }).first().waitFor();
   await page.goto(`${base}/app/achievements`);
   await page.getByRole('heading', { name: 'これまでの節目', exact: true }).waitFor();
 
@@ -124,6 +132,6 @@ try {
   assert.equal(await page.locator('body').evaluate(el => el.scrollWidth > window.innerWidth), false);
   assert.deepEqual(problems, []);
   assert.deepEqual(failures, []);
-  await writeFile(new URL('../output/redesign-real-api-browser-smoke.json', import.meta.url), JSON.stringify({ result: 'pass', verified_at: new Date().toISOString(), data: 'isolated synthetic QA user', transport: 'real HTTP API with provided PostgreSQL QA server', verified: ['cookie-session-csrf-read', 'overview', 'server-library-filter-sort', 'article-record-delete-cancel', 'activity-source-filter', 'statistics-period-timezone', 'achievements', 'privacy-controls', 'explicit-grant-approval', 'web-grant-code-not-disclosed', 'recent-auth-until-contract', 'native-grant-exchange', 'own-device-revocation', 'revoked-token-rejected', '390px-no-overflow', ...(crossSource ? ['same-owner-android-chrome-visible-readings'] : [])], cross_source: crossSource, browserErrors: 0, serverErrors: 0 }, null, 2));
+  await writeFile(new URL('../output/redesign-real-api-browser-smoke.json', import.meta.url), JSON.stringify({ result: 'pass', verified_at: new Date().toISOString(), data: 'isolated synthetic QA user', transport: 'real HTTP API with isolated QA server', verified: ['cookie-session-csrf-read', 'overview', 'server-library-filter-sort', 'article-record-delete-cancel', 'activity-source-filter', 'statistics-period-timezone', 'achievements', 'privacy-controls', 'explicit-grant-approval', 'web-grant-code-not-disclosed', 'recent-auth-until-contract', 'native-grant-exchange', 'own-device-revocation', 'revoked-token-rejected', '390px-no-overflow', ...(crossSource ? ['same-owner-android-chrome-visible-readings'] : [])], cross_source: crossSource, browserErrors: 0, serverErrors: 0 }, null, 2));
   console.log(`Dashboard actual API browser smoke: PASS (${crossSource ? 16 : 15} checks; synthetic QA identity/metadata, real HTTP/API).`);
 } finally { await browser.close(); }

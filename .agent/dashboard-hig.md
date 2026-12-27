@@ -12,12 +12,20 @@
 - [x] 2026-12-27 12:44 UTC　共通の外枠、明暗の表示、サイドバーと下部タブ、ログイン前の入口を実装した。
 - [x] 2026-12-27 12:45 UTC　概要の検索、日別の履歴へのリンク、表示率の数値、各画面の共通部品を実装した。既存ブラウザ検査26項目と一覧復帰10項目が成功した。
 - [x] 2026-12-27 12:46 UTC　初回の空画面を調整し、狭い画面で検索から入力欄へ移れるようにした。日付の境界と画面操作の検査を追加した。
-- [ ] ローカルで検証できた変更に絞って main にプッシュし、リモートの先頭を照合する。
-- [ ] 合成データで既存操作と追加の表示条件を検査し、画面を目視して調整する。検証結果を下記に追記する。
+- [x] 2026-12-27 12:48 UTC　ビルド、Chrome 31項目、一覧復帰10項目の成功後に、今回の変更のみで 979a993 を作成し、origin/main へプッシュした。GitHub Actions の対象コミットも一致した。
+- [x] 2026-12-27 12:50 UTC　合成ユーザー専用の SQLite と FastAPI で実 HTTP 検査15項目が成功。13画面で幅・文字サイズ・データ量を組み合わせて初回の追加表示検査を実施した。
+- [x] 2026-12-27 12:57 UTC　最初のプッシュに対する GitHub Actions で dashboard、backend、tracker-extension、lan-stack、android がすべて成功。文字拡大、狭い集計欄、統計画面の余白と期間選択を調整した。
+- [x] 2026-12-27 13:00 UTC　合成記録の PC、スマートフォン、ダーク表示の画像を docs/dashboard に保存し、README の画面例を更新した。既存リリースの画像は維持した。
+- [x] 2026-12-27 13:03 UTC　週間グラフと画面の読み上げ構造を修正した。明暗と幅の組み合わせ52件、Chrome と WebKit 各910件の配置の再検査が成功した。
+- [x] 2026-12-27 13:04 UTC　両ブラウザで各33項目の操作、Chrome で一覧復帰10項目と実 HTTP 15項目、両ブラウザで各3サイズのタッチ操作を検証した。最終差分を main へ反映する前に、画像とステージ対象を照合する。
 
 ## Surprises & Discoveries
 
 既存の apps/dashboard/src/styles.css には初期のスタイルと前回の刷新時の上書きが同居している。390px の画面例では横スクロールする集計の右側が見切れ、週間のグラフは最大12件の履歴の後に現れる。履歴の表示件数を保ちながら、先に集計を把握できる配置にする。
+
+初回の追加検査では、画面幅を保ったままルート文字サイズを32pxにすると、画面幅だけで表示を切り替える一覧とグラフで一部文字が重なった。通常の文字サイズでもサイドバーの最小幅付近で記録受付中の最後の一文字が折り返した。テストで利用する scripts/local_smoke_server.py の起動表示と apps/dashboard/scripts/api-smoke.mjs の出力はデータベース名が固定だった。ブラウザ検査の出力は HTTP の接続先が検証環境であることを示す記載に修正した。今回は SQLite を使っている。
+
+WebKit では OAuth のキャンセル画面が描画された後にログイン済みリンクが表示された。ブラウザ検査ではユーザー情報の取得を待つようにした。axe-core の初回検査で、週間グラフのリンク名から表示中の曜日が抜けていること、補足領域を区別できないこと、端末連携画面の本文の範囲が不明なことが分かり、読み上げ順と HTML の構造を直した。
 
 ## Decision Log
 
@@ -27,9 +35,13 @@
 
 2026-12-27　利用者から作業中の main への反映を依頼された。開始時点の origin/main と手元の main はともに 55238f0。既存の未追跡ファイルを対象から外し、検証済みの変更を通常の push で反映する。稼働中のサービスの配備は行わない。
 
+2026-12-27　領域ごとの実際の幅と文字サイズを CSS のコンテナークエリーで判定する。週間グラフが狭いときは日ごとの横棒に変える。統計の期間と記事の読書状態は、キーボードでも選べる標準のラジオボタンを使い、選択肢を並べて表示する。統計画面の期間以外の絞り込みとタイムゾーンはそのまま保つ。
+
 ## Outcomes & Retrospective
 
 初回ビルド後の Chrome 検査で、2件分の履歴、空状態、長い日英タイトル、明暗表示、絞り込みと復帰を確認した。既存の横スクロール式の指標を、画面内で折り返せる配置に変更した。
+
+本番ビルドで13画面を、標準のデータと長い名前・大きな数値の2種類、幅320〜1920pxの31条件と文字サイズ32pxの4条件で確認した。Chrome と Playwright WebKit で各910件の検査対象に横方向のはみ出しや文字の重なりを検出しなかった。13画面の明暗・1440pxと390pxの計52件で axe-core の自動検査の指摘は0件だった。タッチ操作は390×844、844×390、320×568で、週間グラフ、統計、検索、詳細からの復帰まで確認した。Apple の実機での Safari、実アカウントでの OAuth、読み上げソフトを使った聴取は未検証。
 
 ## Context and Orientation
 
@@ -64,6 +76,25 @@ Windows の PowerShell でリポジトリのルートに移動し、Node.js 24 �
     node apps/dashboard/scripts/smoke.mjs
     node apps/dashboard/scripts/heavy-user-smoke.mjs
 
+WebKit の検査には Playwright のブラウザを使用する。今回の検証用のブラウザ、axe-core、SQLite は .tmp/dashboard-hig に隔離した。ブラウザの標準保存先を使う場合は次の手順で再現できる。
+
+    Push-Location apps/dashboard
+    npx.cmd playwright install webkit
+    $env:DASHBOARD_BROWSER='webkit'
+    node scripts/smoke.mjs
+    Remove-Item Env:DASHBOARD_BROWSER
+    Pop-Location
+
+実 HTTP 検査では .tmp/backend-smoke.json が未使用であることを先に確かめ、開発用 API を専用の一時ファイルだけで動かした。既存のデータベースや実ユーザーは使わない。ルートから実行する。
+
+    $env:DATABASE_URL=$env:SMOKE_DATABASE_URL="sqlite:///$((Get-Location).Path.Replace('\','/'))/.tmp/dashboard-hig/qa.sqlite"
+    $env:DASHBOARD_ORIGIN='http://localhost:4173'
+    $env:API_ORIGIN='http://localhost:8000'
+    $env:SMOKE_LIVE_WIKIPEDIA='0'
+    .venv\Scripts\python.exe -X utf8 -B scripts/local_smoke_server.py
+
+起動後、別のシェルで node apps/dashboard/scripts/api-smoke.mjs を実行する。停止後は検証用セッションを含む .tmp/backend-smoke.json と専用の一時フォルダーだけを片付ける。
+
 ## Validation and Acceptance
 
 各コマンドの終了コードが 0 となり、テストが保存する apps/dashboard/output 内の画面で見出し、4つの指標、7日間のグラフ、記事へのリンク、設定項目を確認できること。幅390pxで左右に動かさず全指標が読め、幅1440pxでは履歴のそばで統計を見られること。50行ある一覧で25番目を開いて戻ると検索条件を保ち、元のスクロール位置からのずれが8px未満であること。確認操作を伴う設定変更や削除のテストは合成応答に限定する。
@@ -89,4 +120,4 @@ Windows の PowerShell でリポジトリのルートに移動し、Node.js 24 �
 
 画面は apps/dashboard/src/types.ts の Activity、Stats、ReadingRecord、Achievement と既存の API を使う。テストのブラウザ操作には導入済みの Playwright を使う。外部フォント、解析用スクリプト、追加の実行時パッケージは不要。保存対象は従来どおりテーマの選択だけとする。
 
-改訂履歴　2026-12-27　依頼の範囲と実画面での判定基準を記録した。同日に初回検査で判明した狭い画面の修正と main への反映方針、挿絵の生成条件を追記した。
+改訂履歴　2026-12-27　依頼の範囲と実画面での判定基準を記録した。同日に初回検査で判明した狭い画面の修正と main への反映方針、挿絵の生成条件を追記した。最終検査後、表示幅に応じた配置の根拠と、再現に必要な手順、確認できた範囲を追記した。

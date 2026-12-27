@@ -1,6 +1,8 @@
 # wikimf Dashboard
 
-React + TypeScript + Vite. The interface follows `docs/wikimf-dashboard-ui-design-v0.1.md` and connects to the API contract in `packages/contracts/api.md`.
+React + TypeScript + Vite. See the [dashboard design](../../docs/wikimf-dashboard-ui-design-v0.1.md) and [API contract](../../packages/contracts/api.md).
+
+The [overview](../../docs/dashboard/overview-desktop.png) groups the current library totals with the last seven days of reading. Choose a day to see sessions started on that date. A session crossing midnight can contribute time to both days. On [small screens](../../docs/dashboard/overview-mobile.png), use the search button to focus the Library search field and More to reach statistics, achievements, and settings. Appearance follows the system until you select a theme.
 
 ```powershell
 npm.cmd install --cache .npm-cache
@@ -20,4 +22,6 @@ With the dev server running and Google Chrome installed:
 npm.cmd test
 ```
 
-The browser smoke uses explicitly synthetic API fixtures; it verifies UI interactions, CSRF propagation, manual/automatic state, deletion and reload, independent privacy settings, JSON download, device approval/revocation, public API separation, errors, timezone filters, and desktop/390px responsive layouts. Screenshots and its report are written to ignored `output/`. This test does not claim live Google/GitHub authentication, Android, Chrome Extension, or Backend security coverage.
+To run the same checks in Playwright WebKit, install that browser once with `npx.cmd playwright install webkit`, then set `$env:DASHBOARD_BROWSER='webkit'` before running `npm.cmd test`. To test a preview server, set `$env:DASHBOARD_URL='http://127.0.0.1:4173'`.
+
+The browser smoke uses synthetic API fixtures. It checks search, chart navigation, date and timezone filters, keyboard focus, theme selection, 320px at 200% text size, 390px and desktop layouts. It also verifies CSRF propagation, manual/automatic state, deletion and reload, independent privacy settings, JSON download, device approval/revocation, public API separation and errors. Screenshots and its report are written to ignored `output/`. Live OAuth, Android, Chrome Extension and backend security need separate validation.

@@ -162,7 +162,7 @@ function AppShell() {
 
   return <div className="app-shell">
     <a href="#main-content" className="skip-link">本文へ移動</a>
-    <aside className="sidebar">
+    <aside className="sidebar" aria-label="ナビゲーションとアカウント">
       <Brand />
       <nav aria-label="メインナビゲーション">{navLinks(navigation)}</nav>
       <nav className="sidebar-settings" aria-label="設定">
@@ -263,7 +263,7 @@ function OverviewPage() {
           <div className="reading-list">{data.items.map(item => <ReadingRow key={item.session_id} item={item} timezone={timezone} />)}</div>
           : <EmptyState />}</Resource>
       </section>
-      <aside className="insights">
+      <aside className="insights" aria-label="称号と記録の見方">
         <section>
           <div className="section-heading"><h2>Milestones</h2><Link to="/app/achievements" aria-label="称号を見る">称号を見る <Icon name="chevron" /></Link></div>
           <Resource value={achievements}>{data => data.items.length ?

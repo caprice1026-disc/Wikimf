@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ApiError, errorMessage } from './api';
 import { achievementProgress, dateTime, duration, localDate, number, readingDate, sourceLabel, weekEndingOn } from './format';
@@ -28,8 +28,9 @@ export function Resource<T>({ value, children }: { value: { data?: T; error?: un
 export function MutationNotice({ value }: { value: { error?: unknown; notice: string } }) {
   return <>{value.error && <ErrorNotice error={value.error} />}{value.notice && <p className="success-notice" role="status">✓ {value.notice}</p>}</>;
 }
-export function StatRail({ stats, period = '選択期間' }: { stats: Stats; period?: string }) {
+export function StatRail({ stats, period }: { stats: Stats; period: string }) {
   const { library, activity } = stats;
+  const minutes = Math.floor(activity.active_ms / 60_000);
   return <dl className="stat-rail">
     <div>
       <dt><Icon name="book" />記録した記事</dt>
@@ -41,7 +42,10 @@ export function StatRail({ stats, period = '選択期間' }: { stats: Stats; per
     </div>
     <div>
       <dt><Icon name="clock" />読書時間<span>{period}</span></dt>
-      <dd>{duration(activity.active_ms)}</dd>
+      <dd className="stat-time">
+        {minutes >= 60 && <span>{number(Math.floor(minutes / 60))}<small>時間</small></span>}
+        <span>{activity.active_ms > 0 && minutes === 0 ? '<1' : minutes % 60}<small>分</small></span>
+      </dd>
     </div>
     <div>
       <dt><Icon name="text" />推定文字数<span>{period}</span></dt>
@@ -114,14 +118,17 @@ export function WeeklyChart({ daily, timezone }: ChartProps) {
     <figcaption>{shortDate(days[0].date)} – {shortDate(today)}<span>{timezone}</span></figcaption>
     <div className="daily-columns" role="group" aria-label="直近7日間の読書時間。各日を選ぶとその日に読み始めた記事を表示します。">
       {days.map(({ date, active_ms }) => {
-        const label = `${shortDate(date)}の読書時間 ${duration(active_ms)}。この日の履歴を見る`;
-        return <Link className="daily-column" key={date} to={`/app/activity?from=${date}&to=${date}`} aria-label={label} title={label}>
-          <span className="column-track">
-            <span style={{ height: `${active_ms / maximum * 100}%` }}>
-              <strong>{active_ms >= 3600000 ? `${Math.floor(active_ms / 60000)}m` : duration(active_ms)}</strong>
-            </span>
+        const underMinute = active_ms > 0 && active_ms < 60_000;
+        const minutes = `${Math.floor(active_ms / 60_000)}分`;
+        const day = weekday.format(new Date(date));
+        const label = `${shortDate(date)}（${day}）の読書時間 ${underMinute ? '1分未満' : minutes}。この日に読み始めた記事を見る`;
+        return <Link className="daily-column" key={date} to={`/app/activity?from=${date}&to=${date}`} title={label}>
+          <time dateTime={date}><span className="sr-only">{shortDate(date)} </span>{day}<span className="sr-only">曜日の読書時間 </span></time>
+          <span className="column-track" style={{ '--ratio': active_ms / maximum } as CSSProperties}>
+            <span />
+            <strong>{underMinute ? <><span aria-hidden="true">&lt;1分</span><span className="sr-only">1分未満</span></> : minutes}</strong>
           </span>
-          <time dateTime={date}>{weekday.format(new Date(date))}</time>
+          <span className="sr-only">この日に読み始めた記事を見る</span>
         </Link>;
       })}
     </div>
@@ -129,11 +136,12 @@ export function WeeklyChart({ daily, timezone }: ChartProps) {
 }
 
 export function DailyBars({ daily, timezone }: ChartProps) {
+  const includeYear = daily.length > 1 && daily[0].date.slice(0, 4) !== daily.at(-1)!.date.slice(0, 4);
   const maximum = Math.max(1, ...daily.map(day => day.active_ms));
   return <div className="daily-bars" role="group" aria-label={`${timezone} の日別読書時間`}>
     {daily.length === 0 ? <p className="muted">この期間の読書時間はまだありません。</p> :
       daily.map(day => <div className="daily-bar" key={day.date}>
-        <time dateTime={day.date} title={day.date}>{dateTime(day.date, 'UTC', true)}</time>
+        <time dateTime={day.date} title={day.date}>{includeYear ? day.date : dateTime(day.date, 'UTC', true)}</time>
         <div><span style={{ width: `${day.active_ms / maximum * 100}%` }} /></div>
         <strong>{duration(day.active_ms)}</strong>
       </div>)}

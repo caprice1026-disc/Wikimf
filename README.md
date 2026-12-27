@@ -12,11 +12,13 @@ Androidは「エミュレーターで機能確認 → ST専用鍵で署名した
 
 ST専用鍵で署名したrelease APKを `dist/android-st-0.1.0-87ad275e62dd/wikimf-0.1.0-staging-release.apk` に作成しました。[配布manifest](docs/releases/evidence/android-st-artifact-manifest.json) でソース・APK hash・署名を照合できます。APKと秘密鍵はGitに含めていません。長時間停止時の計測イベント、複数バッチの同期、解決できない記事による送信停止、WebViewクラッシュ後の再読み込みを修正し、日英の実記事からAPI/PG/Dashboardまで追加検証しました。配布APKも別エミュレーターで日英のゲスト閲覧、再起動、同じAPKの更新後の履歴保持を確認済みです。[release検証結果と環境制約](docs/releases/android-device-ST.md#release-apkのエミュレーター確認) を実機STへ引き継ぎます。
 
-Webダッシュボードは、読書履歴を中心にした白・セージ・深緑の画面へ刷新しました。期間別チャート、記事の状態と本文表示率、ライブラリ、設定を統一し、モバイルの下部ナビゲーションとダークテーマに対応しています。[画面と追加検証](docs/releases/issue-fixes-dashboard.md) に、Issue #14〜#18の修正結果をまとめています。
+Webダッシュボードの「Overview」では、記録した記事数、読了数、直近7日の読書時間と推定文字数を確認できます。グラフの曜日を選ぶと、その日に読み始めた記事の一覧が開きます。記事名で探すときは検索欄を使ってください。スマートフォンでは虫眼鏡から検索できます。
 
 Issue #19〜#27の通常経路を修正しました。同期と統計の読み取り整合性、Chromeの収集停止・明示同期、時計逆行と削除後の再開、Androidの本文更新・遅延HTTP・正規URL、Composeの特殊文字パスワードを改善し、実PostgreSQLとAPI35 Native回帰を含むCI全4jobが成功しています。[修正と検証範囲](docs/releases/issue-fixes-19-27.md) を参照してください。追加レビューで見つかった収集controlの応答順序、DB接続、停止時の送信希望の回帰も修正し、[追加修正・検証記録](docs/releases/control-order-regressions.md) に今回の結果と未実行の境界をまとめました。上記の旧ST署名APKには#19〜#27と追加修正が含まれないため、修正後の検証済みsourceから同じST鍵で再buildし、新しいhashを記録してから実環境受入へ進みます。
 
-![Webダッシュボード](docs/releases/evidence/dashboard-redesign-desktop.png)
+![直近7日の読書時間と最近読んだ記事を並べたダッシュボード](docs/dashboard/overview-desktop.png)
+
+画面例には架空の読書記録を使用しています。[スマートフォンのライト表示](docs/dashboard/overview-mobile.png)と[ダーク表示](docs/dashboard/overview-mobile-dark.png)も確認できます。Issue #14〜#18 の記録は[以前の画面と検証結果](docs/releases/issue-fixes-dashboard.md)にあります。
 
 ## 構成と仕様
 

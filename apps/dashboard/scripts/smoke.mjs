@@ -1,10 +1,12 @@
 // Deterministic, synthetic API fixtures. This checks browser behavior, not live OAuth or server isolation.
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { chromium } from 'playwright';
+import { chromium, webkit } from 'playwright';
 
 const base = process.env.DASHBOARD_URL || 'http://127.0.0.1:5173';
-const browser = await chromium.launch({ channel: 'chrome', headless: true });
+const browser = process.env.DASHBOARD_BROWSER === 'webkit'
+  ? await webkit.launch({ headless: true })
+  : await chromium.launch({ channel: 'chrome', headless: true });
 const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
 const page = await context.newPage();
 const problems = [];
@@ -100,7 +102,9 @@ try {
     await page.getByRole('alert').filter({hasText:'ログインをキャンセルしました'}).waitFor();
     const retry=await page.getByRole('link',{name:/Google で続ける/}).getAttribute('href');
     assert.equal(new URL(retry,base).searchParams.get('return_to'),target);
-    assert.equal(await page.getByRole('link',{name:'現在のログインで続ける',exact:true}).count(),logged?1:0);
+    const resume = page.getByRole('link', { name: '現在のログインで続ける', exact: true });
+    if (logged) await resume.waitFor();
+    assert.equal(await resume.count(), logged ? 1 : 0);
   }
   for(const target of ['https://evil.invalid/app','//evil.invalid/app','/app?token=secret','/app#fragment','/application']) {
     await page.goto(`${base}/login?error=oauth_failed&returnTo=${encodeURIComponent(target)}`);
@@ -115,6 +119,7 @@ try {
   await page.locator('.daily-column').last().waitFor();
   assert.equal(await page.locator('.stat-rail dd').count(), 4);
   assert.equal(await page.locator('.daily-column').count(), 7);
+  assert.equal(await page.getByRole('link', { name: /曜日の読書時間.*分.*この日に読み始めた記事を見る/ }).count(), 7);
   assert.equal(await page.getByRole('meter').first().getAttribute('aria-valuenow'), '50');
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.getByRole('button', { name: 'ライトモードに切り替え' }).waitFor();
@@ -283,7 +288,19 @@ try {
   assert.ok(requests.some(item => item.path === '/me/stats' && item.query.includes('timezone=Asia%2FTokyo')));
   await page.getByLabel('タイムゾーン').selectOption('America/New_York');
   await page.waitForURL(/America%2FNew_York/);
-  await page.waitForLoadState('networkidle');
+  await page.getByRole('group', { name: 'America/New_York の日別読書時間' }).waitFor();
+  assert.equal(await page.locator('.daily-bar').count(), 7, 'include days without reading');
+  const month = page.getByRole('radio', { name: '直近30日' });
+  await month.click();
+  await page.locator('.stat-rail dt').filter({ hasText: '直近30日' }).first().waitFor();
+  assert.ok(await month.isChecked());
+  assert.equal(new URL(page.url()).searchParams.get('period'), '30d');
+  await page.getByRole('radio', { name: '全期間' }).click();
+  await page.locator('.stat-rail dt').filter({ hasText: '全期間' }).first().waitFor();
+  assert.equal(new URL(page.url()).searchParams.get('period'), 'all');
+  const allTime = new URLSearchParams(requests.findLast(item => item.path === '/me/stats').query);
+  assert.equal(allTime.get('timezone'), 'America/New_York');
+  assert.ok(!allTime.has('from') && !allTime.has('to'), 'all-time selection clears both boundaries');
 
   const publicStart = requests.length;
   await page.goto(`${base}/u/public-fixture`);
@@ -299,6 +316,14 @@ try {
   failActivities = false;
   await page.getByRole('button', { name: '再試行', exact: true }).click();
   await page.getByRole('link', { name: article2.title }).waitFor();
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.evaluate(() => { document.documentElement.style.fontSize = '32px'; });
+  assert.ok(await page.evaluate(() => {
+    const labels = [...document.querySelectorAll('.column-track strong')].map(el => el.getBoundingClientRect());
+    return document.documentElement.scrollWidth <= window.innerWidth && labels.length === 7 &&
+      labels.every((box, i) => box.right <= window.innerWidth && (!i || box.top >= labels[i - 1].bottom));
+  }), '200% text fits a narrow phone with all seven chart values readable');
+  await page.evaluate(() => { document.documentElement.style.removeProperty('font-size'); });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: new URL('../output/redesign-overview-phone-fixture.png', import.meta.url).pathname.replace(/^\/(\w:)/, '$1'), fullPage: true });
   assert.equal(await page.locator('body').evaluate(el => el.scrollWidth > window.innerWidth), false, 'phone overview has no horizontal overflow');
@@ -354,6 +379,7 @@ try {
   assert.deepEqual(problems, [], 'no uncaught browser errors');
   const verified = [
     'system-appearance', 'daily-chart-activity-filter', 'overview-library-search', 'compact-search-focus', 'empty-device-link',
+    'statistics-period-controls', 'enlarged-text-320px',
     'auth-required', 'manual-auto-state', 'csrf', 'article-delete-reload', 'privacy-consent-independent-switches', 'json-export', 'last-identity-protection', 'device-revoke-confirmation', 'explicit-device-approval', 'timezone-url-validation', 'public-schema-isolation', 'partial-error-retry', 'desktop-phone-no-overflow', 'all-history-delete-reload', 'dark-mode', 'account-delete-confirmation-logout', 'expired-session-reauthentication', 'recent-auth-403-boundary', 'reauth-dialog-cancel-no-post', 'reauth-provider-cancel', 'reauth-provider-selection-post-csrf', 'reauth-success-no-auto-replay-csrf-rotation', 'keyboard-focus-reduced-motion', 'all-routes-visual-consistency', 'loading-state-network-delay', 'unlink-selected-provider-reauth-fallback',
   ];
   await writeFile(new URL('../output/redesign-browser-smoke.json', import.meta.url), JSON.stringify({
