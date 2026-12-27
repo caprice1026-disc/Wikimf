@@ -263,16 +263,17 @@
 }
 .achievement-progress {
   flex-wrap: wrap;
-  gap: 0.25rem 0.625rem;
+  justify-content: space-between;
+  gap: 0.375rem 0.625rem;
+  font-variant-numeric: tabular-nums;
 }
 .achievement-progress small {
   font-size: inherit;
   color: var(--muted);
-  font-variant-numeric: tabular-nums;
 }
-progress {
+.achievement-progress progress {
   appearance: none;
-  flex: 1 1 4rem;
+  flex: 1 1 100%;
   min-width: 0;
   height: 6px;
   border: 0;
@@ -910,6 +911,9 @@ progress::-moz-progress-bar {
   }
   .empty-state {
     padding-block: 1.75rem;
+  }
+  .filter-notes + .empty-state {
+    padding-top: 1rem;
   }
 }
 @media (max-width: 48rem), (max-height: 30rem) and (max-width: 56rem) {

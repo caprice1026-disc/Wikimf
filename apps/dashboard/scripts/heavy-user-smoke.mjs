@@ -63,13 +63,13 @@ try {
         };
       else if (path === '/me/articles') {
         await new Promise((done) => setTimeout(done, 600));
+        const query = url.searchParams.get('query') ?? '';
+        const matches = rows.filter((row) => row.article.title.includes(query));
+        const paged = url.searchParams.get('sort') === 'active_ms';
+        const nextPage = url.searchParams.get('cursor') === 'next';
         data = {
-          items: rows.filter(
-            (row) =>
-              !url.searchParams.get('query') ||
-              row.article.title.includes(url.searchParams.get('query'))
-          ),
-          next_cursor: null,
+          items: !paged ? matches : nextPage ? matches.slice(30) : matches.slice(0, 30),
+          next_cursor: paged && !nextPage && matches.length > 30 ? 'next' : null,
         };
       } else if (path === '/me/activities') {
         await new Promise((done) => setTimeout(done, 600));
@@ -165,10 +165,29 @@ try {
         assert.ok(await search.evaluate((el) => el.getBoundingClientRect().top > 0));
       });
     }
+    await check('pagination-preserves-filters-and-page-counts', async () => {
+      const path = '/app/library?query=Fixture&wiki=jawiki&sort=active_ms';
+      await page.goto(base + path);
+      await page.getByRole('button', { name: '次のページ →' }).click();
+      await page.getByRole('button', { name: '最初のページに戻る' }).waitFor();
+      assert.equal(new URL(page.url()).searchParams.get('cursor'), 'next');
+      assert.equal(await page.locator('.library-row').count(), 20);
+      await page
+        .locator('.result-count')
+        .filter({ hasText: /このページ\s*20件/ })
+        .waitFor();
+      await page.getByRole('button', { name: '最初のページに戻る' }).click();
+      await page
+        .locator('.result-count')
+        .filter({ hasText: /このページ\s*30件/ })
+        .waitFor();
+      assert.equal(new URL(page.url()).pathname + new URL(page.url()).search, path);
+    });
     await check('empty-library-can-clear-all-filters', async () => {
       await page.goto(base + '/app/library?query=NoMatch&wiki=jawiki&state=completed&sort=title');
       await page.getByRole('heading', { name: '条件に合う記事がありません。' }).waitFor();
       await page
+        .locator('.empty-state')
         .getByRole('button', { name: '検索・絞り込みを解除', exact: true })
         .click({ timeout: 2000 });
       await page.locator('.library-row').last().waitFor();
@@ -186,10 +205,10 @@ try {
       // Even a single result must restore focus if the page height stays the same.
       await page.locator('.reading-row .article-title:focus').waitFor({ timeout: 3000 });
       await page
-        .getByRole('button', { name: '検索・絞り込みを解除', exact: true })
+        .getByRole('button', { name: '期間と絞り込みを解除', exact: true })
         .click({ timeout: 2000 });
       // React Router writes the URL before the updated controls and list render.
-      await page.getByRole('heading', { name: 'この期間の読書活動はありません。' }).waitFor();
+      await page.getByRole('heading', { name: '自動計測した読書活動はまだありません。' }).waitFor();
       assert.equal(new URL(page.url()).search, '');
       assert.equal(await page.getByLabel('計測元').inputValue(), '');
       assert.equal(await page.getByLabel('言語').inputValue(), '');

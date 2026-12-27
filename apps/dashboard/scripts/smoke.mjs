@@ -1,6 +1,7 @@
 // Deterministic, synthetic API fixtures. This checks browser behavior, not live OAuth or server isolation.
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { chromium, webkit } from 'playwright';
 
 const base = process.env.DASHBOARD_URL || 'http://127.0.0.1:5173';
@@ -74,6 +75,7 @@ let activities = [
   },
 ];
 let pendingPrivacyPatch;
+let pendingStats;
 let privacy = {
   collection_enabled: false,
   consent_version: null,
@@ -212,15 +214,17 @@ await page.route('**/api/v1/**', async (route) => {
         false,
         'PATCH omits unset consent instead of sending null'
       );
-      if (pendingPrivacyPatch) await pendingPrivacyPatch.promise;
       privacy = { ...privacy, ...request.postDataJSON() };
     }
     body = privacy;
-  } else if (path === '/me/stats')
+    // The write is committed, but the client hasn't received its response yet.
+    if (method === 'PATCH' && pendingPrivacyPatch) await pendingPrivacyPatch.promise;
+  } else if (path === '/me/stats') {
+    if (pendingStats) await pendingStats.promise;
     body = {
       library: {
         recorded_article_count: records.length,
-        qualified_article_count: records.length,
+        qualified_article_count: records.filter((item) => item.inferred_state).length,
         state_counts: {
           viewed: 0,
           partial: records.filter((item) => item.effective_state === 'partial').length,
@@ -232,9 +236,9 @@ await page.route('**/api/v1/**', async (route) => {
       },
       activity: {
         activity_count: activities.length,
-        qualified_article_count: records.length,
+        qualified_article_count: new Set(activities.map((item) => item.article_id)).size,
         active_ms: activities.length * 480000,
-        estimated_unique_read_chars: records.length * 2000,
+        estimated_unique_read_chars: activities.length * 2000,
       },
       daily: [{ date: now.slice(0, 10), active_ms: activities.length * 480000 }],
       by_wiki: {
@@ -245,7 +249,7 @@ await page.route('**/api/v1/**', async (route) => {
       as_of: now,
       timezone: url.searchParams.get('timezone') || 'Asia/Tokyo',
     };
-  else if (path === '/me/activities') {
+  } else if (path === '/me/activities') {
     if (delayActivities) await new Promise((resolve) => setTimeout(resolve, delayActivities));
     if (failActivities) {
       status = 503;
@@ -281,7 +285,7 @@ await page.route('**/api/v1/**', async (route) => {
         : a
     );
     item.activities = activities.filter((a) => a.article_id === item.article_id);
-    body = item;
+    body = method === 'PUT' ? item : { restored: true };
   } else if (path.match(/^\/me\/articles\/[^/]+\/history$/)) {
     records = records.filter((item) => !path.includes(item.article_id));
     activities = activities.filter((item) => !path.includes(item.article_id));
@@ -337,25 +341,113 @@ await page.route('**/api/v1/**', async (route) => {
   await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 });
 
-try {
-  await mkdir(new URL('../output/', import.meta.url), { recursive: true });
+function capture(name, fullPage = true) {
+  const path = fileURLToPath(new URL(`../output/redesign-${name}-fixture.png`, import.meta.url));
+  return page.screenshot({ path, fullPage });
+}
+
+async function checkSavingAcrossSettings(nameSave) {
+  const tabs = page.getByRole('navigation', { name: '設定の切り替え' });
+  const zone = page.getByLabel('タイムゾーン');
+  pendingPrivacyPatch = Promise.withResolvers();
+  try {
+    const posted = page.waitForRequest(
+      (req) => req.method() === 'PATCH' && req.url().endsWith('/me/privacy')
+    );
+    await nameSave.click();
+    await posted;
+    await tabs.getByRole('link', { name: 'Privacy & data' }).click();
+    await zone.waitFor();
+    assert.equal(await zone.isDisabled(), true);
+    assert.equal(await page.getByRole('switch', { name: /公開プロフィール/ }).isDisabled(), true);
+  } finally {
+    pendingPrivacyPatch.resolve();
+    pendingPrivacyPatch = undefined;
+  }
+  await page.locator('.avatar').filter({ hasText: 'R' }).waitFor();
+  for (const value of ['UTC', 'Asia/Tokyo']) {
+    await zone.selectOption(value);
+    await page.getByRole('button', { name: '設定を保存', exact: true }).click();
+    await page.getByText('プライバシー設定を保存しました。').waitFor();
+    assert.equal(privacy.timezone, value);
+    assert.equal(privacy.display_name, 'Reader fixture');
+    assert.equal(await page.locator('.avatar').textContent(), 'R');
+  }
+  await tabs.getByRole('link', { name: 'Account', exact: true }).click();
+  await nameSave.waitFor();
+}
+
+async function checkEmptyJournal() {
+  await page.waitForLoadState('networkidle');
+  const original = privacy;
+  const empty = page.getByRole('heading', { name: 'まだ読書記録がありません。' });
+  const recording = page.getByRole('link', { name: '記録の設定を確認' });
+  assert.equal(await recording.count(), 0);
+  privacy = { ...privacy, collection_enabled: false };
+  await page.reload();
+  assert.equal(await empty.evaluate((el) => el.tagName), 'H3');
+  await recording.click();
+  await page.locator('#recording:focus').waitFor();
+  assert.equal(await page.getByRole('switch', { name: /全端末からのクラウド記録/ }).isChecked(), false);
+  await page.waitForLoadState('networkidle');
+
+  records = [
+    {
+      ...record,
+      inferred_state: null,
+      manual_state: 'completed',
+      effective_state: 'completed',
+      evidence: 'self_reported',
+      coverage: null,
+      activity_count: 0,
+      last_read_at: null,
+      estimated_read_chars: 0,
+      active_ms: 0,
+      activities: [],
+    },
+  ];
+  pendingStats = Promise.withResolvers();
+  try {
+    await page.goto(`${base}/app`);
+    await page.locator('.recent-section').waitFor();
+    await page.locator('.recent-section .skeleton-list').waitFor({ state: 'hidden' });
+    assert.equal(await empty.count(), 0, 'do not assume the library is empty before stats arrive');
+    assert.equal(await recording.count(), 0);
+  } finally {
+    pendingStats.resolve();
+    pendingStats = undefined;
+  }
+  await page.getByRole('heading', { name: '自動計測した読書活動はまだありません。' }).waitFor();
+  assert.equal(await empty.count(), 0);
+  assert.equal(await page.locator('.stat-rail dd').first().textContent(), '1記事');
+  await page.getByRole('link', { name: 'Library を見る' }).click();
+  await page.locator('.library-row').getByText('手動設定').waitFor();
+  await page.getByRole('searchbox').fill('記事のない検索語');
+  await page.getByRole('button', { name: '検索', exact: true }).click();
+  await page.getByRole('heading', { name: '条件に合う記事がありません。', level: 2 }).waitFor();
+  assert.equal(await recording.count(), 0);
+  await page.locator('.empty-state').getByRole('button', { name: '検索・絞り込みを解除' }).click();
+  await page.locator('.library-row').first().waitFor();
+  assert.equal(new URL(page.url()).search, '');
+  await page.goto(`${base}/app/activity?from=2026-01-02&to=2026-01-02`);
+  await page.locator('.empty-state').getByRole('button', { name: '期間と絞り込みを解除' }).click();
+  await page
+    .getByRole('heading', { name: '自動計測した読書活動はまだありません。', level: 2 })
+    .waitFor();
+  assert.equal(new URL(page.url()).search, '');
+  await page.waitForLoadState('networkidle');
+  records = [];
+  privacy = original;
+  await page.goto(`${base}/app`);
+  await empty.waitFor();
+}
+
+async function checkLoginAndRedirects() {
   await page.goto(`${base}/`);
-  await page.screenshot({
-    path: new URL('../output/redesign-landing-desktop-fixture.png', import.meta.url).pathname.replace(
-      /^\/(\w:)/,
-      '$1'
-    ),
-    fullPage: true,
-  });
+  await capture('landing-desktop');
   await page.goto(`${base}/app`);
   await page.getByRole('heading', { name: '続きは、あなたのページで。' }).waitFor();
-  await page.screenshot({
-    path: new URL('../output/redesign-login-desktop-fixture.png', import.meta.url).pathname.replace(
-      /^\/(\w:)/,
-      '$1'
-    ),
-    fullPage: true,
-  });
+  await capture('login-desktop');
   assert.ok(await page.getByRole('link', { name: /Google で続ける/ }).getAttribute('href'));
   const loginStart = requests.length;
   for (const logged of [false, true]) {
@@ -391,6 +483,9 @@ try {
     requests.slice(loginStart).some((item) => item.path === '/me/privacy'),
     false
   );
+}
+
+async function checkOverviewAndSearch() {
   authenticated = true;
   await page.goto(`${base}/app`);
   await page.getByRole('heading', { name: 'Reading journal', exact: true }).waitFor();
@@ -415,13 +510,7 @@ try {
   await page.getByRole('button', { name: 'ライトモードに切り替え' }).waitFor();
   await page.emulateMedia({ colorScheme: 'light' });
   await page.getByRole('button', { name: 'ダークモードに切り替え' }).waitFor();
-  await page.screenshot({
-    path: new URL('../output/redesign-overview-desktop-fixture.png', import.meta.url).pathname.replace(
-      /^\/(\w:)/,
-      '$1'
-    ),
-    fullPage: true,
-  });
+  await capture('overview-desktop');
   assert.equal(await page.locator('body').evaluate((el) => el.scrollWidth > window.innerWidth), false);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const firstReading = page.getByRole('link', { name: article.title });
@@ -441,13 +530,7 @@ try {
     'reduced motion disables transitions'
   );
   await page.getByRole('button', { name: 'ダークモードに切り替え' }).click();
-  await page.screenshot({
-    path: new URL(
-      '../output/redesign-overview-dark-desktop-fixture.png',
-      import.meta.url
-    ).pathname.replace(/^\/(\w:)/, '$1'),
-    fullPage: true,
-  });
+  await capture('overview-dark-desktop');
   await page.getByRole('button', { name: 'ライトモードに切り替え' }).click();
 
   await page.getByText(/曜日を選ぶと、その日に読み始めた記事/).waitFor();
@@ -469,7 +552,9 @@ try {
     .getByRole('status')
     .filter({ hasText: /「量子」の検索結果\s*1件/ })
     .waitFor();
+}
 
+async function checkAchievementsAndRoutes() {
   await page.goto(`${base}/app/achievements`);
   await page.getByRole('heading', { name: 'Achievements', exact: true }).waitFor();
   const readingGoal = page
@@ -484,6 +569,8 @@ try {
       .getByText('手動で状態を変えても読書時間や称号の進捗は増えません。', { exact: false })
       .count()
   );
+  await readingGoal.getByText('あと58.5分').waitFor();
+  await page.getByText('あと8記事').waitFor();
   await page.getByText('1 / 3 獲得').waitFor();
   allEarned = true;
   await page.reload();
@@ -507,36 +594,21 @@ try {
       false,
       `${name} desktop has no overflow`
     );
-    await page.screenshot({
-      path: new URL(`../output/redesign-${name}-desktop-fixture.png`, import.meta.url).pathname.replace(
-        /^\/(\w:)/,
-        '$1'
-      ),
-      fullPage: true,
-    });
+    await capture(`${name}-desktop`);
   }
+}
+
+async function checkLibraryAndArticleState() {
   delayActivities = 1500;
   await page.goto(`${base}/app`);
   await page.locator('.recent-section .skeleton-list').waitFor();
-  await page.screenshot({
-    path: new URL('../output/redesign-loading-desktop-fixture.png', import.meta.url).pathname.replace(
-      /^\/(\w:)/,
-      '$1'
-    ),
-    fullPage: true,
-  });
+  await capture('loading-desktop');
   await page.getByRole('link', { name: article.title }).waitFor();
   delayActivities = 0;
 
   await page.goto(`${base}/app/library`);
   await page.getByRole('link', { name: article.title }).waitFor();
-  await page.screenshot({
-    path: new URL('../output/redesign-library-desktop-fixture.png', import.meta.url).pathname.replace(
-      /^\/(\w:)/,
-      '$1'
-    ),
-    fullPage: true,
-  });
+  await capture('library-desktop');
   await page.getByRole('searchbox').fill('量子');
   await page.getByRole('combobox', { name: '言語' }).selectOption('jawiki');
   await page.waitForURL(/wiki=jawiki/);
@@ -565,7 +637,16 @@ try {
   );
   await page.locator('.history-section').getByText('8分', { exact: true }).waitFor();
   await page.getByRole('radio', { name: '✓ 読了' }).check();
+  const beforeManualSave = requests.length;
   await page.getByRole('button', { name: '手動設定を保存' }).click();
+  await page.getByText('読書状態を更新しました。').waitFor();
+  assert.deepEqual(
+    requests
+      .slice(beforeManualSave)
+      .filter((req) => req.path.startsWith('/me/articles/'))
+      .map((req) => req.method),
+    ['PUT']
+  );
   await page.getByText('手動設定', { exact: true }).first().waitFor();
   assert.equal(records[0].manual_state, 'completed');
   assert.equal(records[0].active_ms, 480000);
@@ -597,7 +678,9 @@ try {
   await page.reload();
   await page.getByRole('link', { name: article2.title }).waitFor();
   assert.equal(await page.getByRole('link', { name: article.title }).count(), 0);
+}
 
+async function checkPrivacyAndAccount() {
   await page.goto(`${base}/app/settings/privacy`);
   const saveSettings = page.getByRole('button', { name: '設定を保存', exact: true });
   const publishTime = page.getByRole('switch', { name: /総読書時間を公開/ });
@@ -664,13 +747,14 @@ try {
   );
   await name.fill('Reader fixture');
   assert.equal(await page.getByText('表示名を保存しました。').count(), 0);
-  await nameSave.click();
-  await page.getByText('表示名を保存しました。').waitFor();
+  await checkSavingAcrossSettings(nameSave);
   assert.equal(await page.getByRole('button', { name: '解除', exact: true }).isDisabled(), true);
   await page.getByRole('button', { name: '端末を解除', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: '解除する', exact: true }).click();
   await page.getByRole('button', { name: '解除済み', exact: true }).waitFor();
+}
 
+async function checkReauthenticationAndPairing() {
   // A stale session cannot expand visibility. Reauthentication does not replay the mutation.
   requireRecentAuth = true;
   await page.goto(`${base}/app/settings/privacy`);
@@ -684,13 +768,7 @@ try {
   await page.getByRole('dialog').getByRole('button', { name: 'キャンセル', exact: true }).click();
   assert.equal(mutations.filter((item) => item.path.includes('/reauthenticate')).length, 0);
   await page.getByRole('button', { name: '本人確認を始める', exact: true }).click();
-  await page.screenshot({
-    path: new URL(
-      '../output/redesign-reauth-dialog-desktop-fixture.png',
-      import.meta.url
-    ).pathname.replace(/^\/(\w:)/, '$1'),
-    fullPage: false,
-  });
+  await capture('reauth-dialog-desktop', false);
   await page.getByRole('dialog').getByRole('button', { name: 'キャンセル', exact: true }).click();
   await page.getByRole('button', { name: '本人確認を始める', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: '選んだ方法で本人確認' }).click();
@@ -744,7 +822,9 @@ try {
   await page.getByLabel('端末に表示された確認コード').fill('MATCH-1234');
   await page.getByRole('button', { name: 'この端末を承認する' }).click();
   await page.getByRole('heading', { name: '端末の連携を承認しました。' }).waitFor();
+}
 
+async function checkDatesAndPeriods() {
   const beforeInvalid = requests.length;
   await page.goto(`${base}/app/activity?from=2026-02-30`);
   await page.getByRole('alert').filter({ hasText: '日付を確認' }).waitFor();
@@ -794,7 +874,9 @@ try {
     '今日',
   ]);
   assert.equal(await recordedDays.count(), 0);
+}
 
+async function checkPublicProfileAndRetry() {
   const publicStart = requests.length;
   await page.goto(`${base}/u/public-fixture`);
   await page.getByRole('heading', { name: 'Public fixture' }).waitFor();
@@ -809,16 +891,13 @@ try {
   await page.goto(`${base}/app`);
   await page.getByRole('alert').waitFor();
   await page.getByRole('heading', { name: 'Last 7 days' }).waitFor();
-  await page.screenshot({
-    path: new URL(
-      '../output/redesign-partial-error-desktop-fixture.png',
-      import.meta.url
-    ).pathname.replace(/^\/(\w:)/, '$1'),
-    fullPage: true,
-  });
+  await capture('partial-error-desktop');
   failActivities = false;
   await page.getByRole('button', { name: '再試行', exact: true }).click();
   await page.getByRole('link', { name: article2.title }).waitFor();
+}
+
+async function checkCompactLayouts() {
   await page.setViewportSize({ width: 320, height: 640 });
   await page.evaluate(() => {
     document.documentElement.style.fontSize = '32px';
@@ -842,13 +921,7 @@ try {
     document.documentElement.style.removeProperty('font-size');
   });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.screenshot({
-    path: new URL('../output/redesign-overview-phone-fixture.png', import.meta.url).pathname.replace(
-      /^\/(\w:)/,
-      '$1'
-    ),
-    fullPage: true,
-  });
+  await capture('overview-phone');
   assert.equal(
     await page.locator('body').evaluate((el) => el.scrollWidth > window.innerWidth),
     false,
@@ -869,13 +942,7 @@ try {
     'first reading is visible above the phone tabs'
   );
   await page.getByRole('button', { name: 'ダークモードに切り替え' }).click();
-  await page.screenshot({
-    path: new URL(
-      '../output/redesign-overview-dark-phone-fixture.png',
-      import.meta.url
-    ).pathname.replace(/^\/(\w:)/, '$1'),
-    fullPage: true,
-  });
+  await capture('overview-dark-phone');
   await page.getByRole('button', { name: 'ライトモードに切り替え' }).click();
   await page.getByRole('link', { name: 'ライブラリを検索' }).click();
   await page.locator('#library-search:focus').waitFor();
@@ -889,13 +956,7 @@ try {
     false,
     'long library title wraps'
   );
-  await page.screenshot({
-    path: new URL('../output/redesign-library-phone-fixture.png', import.meta.url).pathname.replace(
-      /^\/(\w:)/,
-      '$1'
-    ),
-    fullPage: true,
-  });
+  await capture('library-phone');
   await page.getByRole('link', { name: article2.title }).click();
   await page.getByRole('heading', { name: article2.title }).waitFor();
   assert.equal(
@@ -903,24 +964,14 @@ try {
     false,
     'article record has no horizontal overflow'
   );
-  await page.screenshot({
-    path: new URL('../output/redesign-article-phone-fixture.png', import.meta.url).pathname.replace(
-      /^\/(\w:)/,
-      '$1'
-    ),
-    fullPage: true,
-  });
+  await capture('article-phone');
+}
 
+async function checkHistoryAndAccountDeletion() {
   await page.goto(`${base}/app/settings/privacy`);
   await page.getByRole('heading', { name: 'Visibility', exact: true }).waitFor();
   await page.waitForLoadState('networkidle');
-  await page.screenshot({
-    path: new URL('../output/redesign-privacy-phone-fixture.png', import.meta.url).pathname.replace(
-      /^\/(\w:)/,
-      '$1'
-    ),
-    fullPage: true,
-  });
+  await capture('privacy-phone');
   await page.getByRole('button', { name: '履歴をすべて削除', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: '削除する', exact: true }).click();
   await page.waitForURL(/\/app$/);
@@ -928,22 +979,11 @@ try {
   await page.reload();
   await page.getByRole('heading', { name: 'まだ読書記録がありません。' }).waitFor();
   assert.equal(records.length, 0);
-  await page.screenshot({
-    path: new URL('../output/redesign-empty-light-phone-fixture.png', import.meta.url).pathname.replace(
-      /^\/(\w:)/,
-      '$1'
-    ),
-    fullPage: true,
-  });
+  await checkEmptyJournal();
+  await capture('empty-light-phone');
   await page.getByRole('button', { name: 'ダークモードに切り替え' }).click();
   assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
-  await page.screenshot({
-    path: new URL('../output/redesign-empty-dark-phone-fixture.png', import.meta.url).pathname.replace(
-      /^\/(\w:)/,
-      '$1'
-    ),
-    fullPage: true,
-  });
+  await capture('empty-dark-phone');
   await page.getByRole('link', { name: '端末の設定を見る' }).click();
   await page.locator('#devices:focus').waitFor();
   await page.locator('#devices .management-row').first().waitFor();
@@ -972,6 +1012,21 @@ try {
     .click();
   await page.getByRole('heading', { name: '続きは、あなたのページで。' }).waitFor();
   assert.ok(page.url().includes('/login'));
+}
+
+// Each step continues the same reader's session and synthetic history.
+try {
+  await mkdir(new URL('../output/', import.meta.url), { recursive: true });
+  await checkLoginAndRedirects();
+  await checkOverviewAndSearch();
+  await checkAchievementsAndRoutes();
+  await checkLibraryAndArticleState();
+  await checkPrivacyAndAccount();
+  await checkReauthenticationAndPairing();
+  await checkDatesAndPeriods();
+  await checkPublicProfileAndRetry();
+  await checkCompactLayouts();
+  await checkHistoryAndAccountDeletion();
   assert.deepEqual(problems, [], 'no uncaught browser errors');
   const verified = [
     'system-appearance',
@@ -997,6 +1052,13 @@ try {
     'dialog-focus-restored',
     'auth-required',
     'manual-auto-state',
+    'manual-update-uses-save-response',
+    'manual-only-overview-and-delayed-stats',
+    'empty-cloud-off-settings-link',
+    'empty-heading-levels-and-search-recovery',
+    'empty-activity-period-reset',
+    'remaining-achievement-counts',
+    'shared-profile-save-across-settings',
     'csrf',
     'article-delete-reload',
     'privacy-consent-independent-switches',

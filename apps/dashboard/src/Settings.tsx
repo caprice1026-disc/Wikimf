@@ -43,7 +43,7 @@ function LogoutButton() {
 }
 
 function DisplayNameForm() {
-  const { user, privacy, displayName, savePrivacy } = useAuth();
+  const { user, privacy, displayName, savePrivacy, savingPrivacy } = useAuth();
   const [draft, setDraft] = useState<string>();
   const mutation = useMutation();
   const name = draft ?? displayName;
@@ -51,7 +51,7 @@ function DisplayNameForm() {
 
   async function saveName(event: FormEvent) {
     event.preventDefault();
-    if (!changed || mutation.busy || privacy.loading) return;
+    if (!changed || savingPrivacy || privacy.loading) return;
     const saved = await mutation.run(
       () => savePrivacy({ display_name: name.trim() }),
       '表示名を保存しました。'
@@ -66,7 +66,7 @@ function DisplayNameForm() {
           表示名
           <input
             value={name}
-            disabled={mutation.busy}
+            disabled={savingPrivacy}
             required
             maxLength={80}
             onChange={(event) => {
@@ -75,8 +75,13 @@ function DisplayNameForm() {
             }}
           />
         </label>
-        <button disabled={!changed || mutation.busy || privacy.loading}>保存</button>
+        <button disabled={!changed || savingPrivacy || privacy.loading}>保存</button>
       </form>
+      {savingPrivacy && (
+        <p className="muted small" role="status">
+          設定を保存しています…
+        </p>
+      )}
       <MutationNotice value={mutation} />
       {privacy.data?.profile_public && (
         <p className="muted small">
@@ -224,9 +229,9 @@ export function AccountPage() {
               </div>
             ) : (
               <EmptyState
+                heading="h3"
                 title="まだ端末が連携されていません。"
                 description="Reader または拡張から連携すると、ここで確認できます。"
-                setup={false}
               />
             )
           }
@@ -412,7 +417,6 @@ export function PairingPage() {
           <EmptyState
             title="連携リクエストがありません。"
             description="Reader または Chrome Extension でアカウント連携を始め、表示された確認ページを開いてください。"
-            setup={false}
           />
         ) : (
           <Resource value={value}>

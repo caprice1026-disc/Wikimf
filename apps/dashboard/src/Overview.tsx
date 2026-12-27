@@ -2,6 +2,8 @@ import { Link } from 'react-router-dom';
 import { useAuth, useTimezone } from './auth';
 import {
   Achievements,
+  EmptyActivity,
+  EmptyLibrary,
   EmptyState,
   PageHeader,
   ReadingRow,
@@ -75,17 +77,19 @@ export function OverviewPage() {
             </Link>
           </div>
           <Resource value={recent}>
-            {(data) =>
-              data.items.length ? (
+            {(data) => {
+              if (!data.items.length) {
+                if (stats.loading) return null;
+                return hideTotals ? <EmptyLibrary heading="h3" /> : <EmptyActivity heading="h3" />;
+              }
+              return (
                 <div className="reading-list">
                   {data.items.map((item) => (
                     <ReadingRow key={item.session_id} item={item} timezone={timezone} />
                   ))}
                 </div>
-              ) : (
-                <EmptyState />
-              )
-            }
+              );
+            }}
           </Resource>
         </section>
         <aside className="insights" aria-label="称号と記録の見方">
@@ -163,9 +167,9 @@ export function AchievementsPage() {
               <Achievements items={earned} />
             ) : (
               <EmptyState
+                heading="h3"
                 title="最初の称号はこれからです"
                 description="Android Reader や Chrome 拡張で読んだ記録が、称号の対象になります。"
-                setup={false}
               />
             )}
             {pending.length > 0 && (
@@ -178,7 +182,7 @@ export function AchievementsPage() {
         )}
       </Resource>
       <p className="caption">
-        記事の自動判定（閲覧・途中まで・読了）は、表示状況と読書時間から決まります。手動設定だけの記事は自動記録の記事数に含まず、手動で状態を変えても読書時間や称号の進捗は増えません。
+        称号は自動計測した記録が対象です。手動で状態を変えても読書時間や称号の進捗は増えません。
       </p>
     </>
   );

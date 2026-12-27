@@ -14,6 +14,8 @@ import {
 } from './format';
 import {
   DailyBars,
+  EmptyActivity,
+  EmptyLibrary,
   EmptyState,
   PageHeader,
   ReadingRow,
@@ -38,44 +40,26 @@ function useFilters() {
   };
   return { params, setParams, update };
 }
-function Pagination({
-  nextCursor,
-  params,
-  setParams,
-}: {
-  nextCursor: string | null;
-  params: URLSearchParams;
-  setParams: (params: URLSearchParams) => void;
-}) {
+
+function Pagination({ nextCursor }: { nextCursor: string | null }) {
+  const { params, update } = useFilters();
+  if (!nextCursor && !params.has('cursor')) return null;
   return (
     <div className="pagination">
-      {params.get('cursor') && (
-        <button
-          className="secondary"
-          onClick={() => {
-            const next = new URLSearchParams(params);
-            next.delete('cursor');
-            setParams(next);
-          }}
-        >
+      {params.has('cursor') && (
+        <button className="secondary" onClick={() => update('cursor', '')}>
           最初のページに戻る
         </button>
       )}
       {nextCursor && (
-        <button
-          className="secondary"
-          onClick={() => {
-            const next = new URLSearchParams(params);
-            next.set('cursor', nextCursor);
-            setParams(next);
-          }}
-        >
+        <button className="secondary" onClick={() => update('cursor', nextCursor)}>
           次のページ →
         </button>
       )}
     </div>
   );
 }
+
 function WikiFilter({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   return (
     <label className="field compact">
@@ -118,6 +102,12 @@ export function LibraryPage() {
     setSearch('');
     setParams(new URLSearchParams());
   }
+  const empty = value.data?.items.length === 0;
+  const reset = params.size > 0 && (
+    <button className={empty ? 'secondary' : 'text-button'} onClick={clearFilters}>
+      検索・絞り込みを解除
+    </button>
+  );
   return (
     <>
       <PageHeader
@@ -177,11 +167,7 @@ export function LibraryPage() {
       </form>
       <div className="filter-notes">
         <ResultCount page={value.data} params={params} />
-        {params.size > 0 && (
-          <button className="text-button" onClick={clearFilters}>
-            検索・絞り込みを解除
-          </button>
-        )}
+        {!empty && reset}
       </div>
       <Resource value={value}>
         {(data) =>
@@ -234,16 +220,17 @@ export function LibraryPage() {
                   </article>
                 ))}
               </div>
-              <Pagination nextCursor={data.next_cursor} params={params} setParams={setParams} />
+              <Pagination nextCursor={data.next_cursor} />
             </>
-          ) : (
+          ) : params.size ? (
             <EmptyState
-              title={params.size ? '条件に合う記事がありません。' : 'まだ Library に記事がありません。'}
-              description={
-                params.size ? '検索語やフィルターを変えて、もう一度お試しください。' : undefined
-              }
-              setup={!params.size}
-            />
+              title="条件に合う記事がありません。"
+              description="検索語や絞り込みを変えてお試しください。"
+            >
+              {reset}
+            </EmptyState>
+          ) : (
+            <EmptyLibrary />
           )
         }
       </Resource>
@@ -265,6 +252,15 @@ export function ActivityPage() {
   if (range.from) query.set('from', range.from);
   if (range.to) query.set('to', range.to);
   const value = useResource<Page<Activity>>(dateError ? null : `/me/activities?${query}`);
+  const empty = value.data?.items.length === 0;
+  const reset = params.size > 0 && (
+    <button
+      className={empty ? 'secondary' : 'text-button'}
+      onClick={() => setParams(new URLSearchParams())}
+    >
+      期間と絞り込みを解除
+    </button>
+  );
   return (
     <>
       <PageHeader title="Activity" description="同じ記事でも、読むたびに1回の読書として記録します。" />
@@ -314,11 +310,7 @@ export function ActivityPage() {
             <span>読書を始めた日で集計（{timezone}）</span>
           </p>
         )}
-        {params.size > 0 && (
-          <button className="text-button" onClick={() => setParams(new URLSearchParams())}>
-            検索・絞り込みを解除
-          </button>
-        )}
+        {!empty && reset}
       </div>
       {!dateError && (
         <Resource value={value}>
@@ -335,14 +327,17 @@ export function ActivityPage() {
                     />
                   ))}
                 </div>
-                <Pagination nextCursor={data.next_cursor} params={params} setParams={setParams} />
+                <Pagination nextCursor={data.next_cursor} />
               </>
-            ) : (
+            ) : params.size ? (
               <EmptyState
-                title="この期間の読書活動はありません。"
-                description="別の期間を選ぶか、すべての期間の記録を表示してください。"
-                setup={false}
-              />
+                title="条件に合う読書活動はありません。"
+                description="日付、計測元、言語を変えてお試しください。"
+              >
+                {reset}
+              </EmptyState>
+            ) : (
+              <EmptyActivity />
             )
           }
         </Resource>

@@ -8,7 +8,7 @@ import { ReauthenticationPanel, SettingsTabs } from './Settings';
 import type { Identity, Page, Privacy } from './types';
 
 function PrivacyForm({ saved }: { saved: Privacy }) {
-  const { savePrivacy } = useAuth();
+  const { savePrivacy, savingPrivacy } = useAuth();
   const mutation = useMutation();
   const [edits, setEdits] = useState<Partial<Privacy>>({});
   const draft = { ...saved, ...edits };
@@ -26,7 +26,7 @@ function PrivacyForm({ saved }: { saved: Privacy }) {
 
   async function save(event: FormEvent) {
     event.preventDefault();
-    if (!changed || mutation.busy) return;
+    if (!changed || savingPrivacy) return;
     const changes = { ...edits };
     if (changes.collection_enabled) changes.consent_version = 'privacy-v1';
     const success = await mutation.run(() => savePrivacy(changes), 'プライバシー設定を保存しました。');
@@ -35,7 +35,7 @@ function PrivacyForm({ saved }: { saved: Privacy }) {
 
   return (
     <form className="privacy-form" onSubmit={save}>
-      <fieldset disabled={mutation.busy}>
+      <fieldset disabled={savingPrivacy}>
         <legend className="sr-only">記録と公開範囲</legend>
         <section className="panel">
           <h2>Recording</h2>
@@ -104,9 +104,9 @@ function PrivacyForm({ saved }: { saved: Privacy }) {
         </section>
       </fieldset>
       <div className="save-actions">
-        <button disabled={mutation.busy || !changed}>設定を保存</button>
+        <button disabled={savingPrivacy || !changed}>設定を保存</button>
         <span role="status" className="unsaved">
-          {mutation.busy ? '保存しています…' : changed ? '未保存の変更があります' : ''}
+          {savingPrivacy ? '保存しています…' : changed ? '未保存の変更があります' : ''}
         </span>
       </div>
       <MutationNotice value={mutation} />
@@ -162,7 +162,9 @@ export function PrivacyPage() {
       <Resource value={identities}>
         {(data) => <ReauthenticationPanel providers={data.items} />}
       </Resource>
-      <Resource value={privacy}>{(saved) => <PrivacyForm saved={saved} />}</Resource>
+      <div id="recording" tabIndex={-1}>
+        <Resource value={privacy}>{(saved) => <PrivacyForm saved={saved} />}</Resource>
+      </div>
       <section className="panel export-panel">
         <h2>Data export</h2>
         <p className="muted">

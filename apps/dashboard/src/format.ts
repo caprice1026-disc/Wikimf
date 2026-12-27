@@ -17,6 +17,7 @@ export function dateTime(value: string | null | undefined, timezone: string, sho
     ...(!short && { year: 'numeric', hour: '2-digit', minute: '2-digit' }),
   }).format(date);
 }
+
 export const sourceLabel = (source: string) =>
   source === 'android_reader' ? 'Android' : source === 'chrome_extension' ? 'Chrome' : '計測元なし';
 export function validTimezone(value: string | null, fallback: string) {
@@ -51,6 +52,7 @@ export function shiftDate(value: string, days: number) {
   date.setUTCDate(date.getUTCDate() + days);
   return date.toISOString().slice(0, 10);
 }
+
 export function isCalendarDate(value: string) {
   return (
     /^\d{4}-\d{2}-\d{2}$/.test(value) &&
@@ -148,7 +150,15 @@ export function periodQuery(period: string, timezone: string, now = new Date()) 
   return query;
 }
 
+function remainingMinutes(ms: number) {
+  if (ms <= 0) return '';
+  if (ms < 60_000) return 'あと1分未満';
+  // Round up to match the tenths of a minute shown below the progress bar.
+  return `あと${number(Math.ceil(ms / 6_000) / 10)}分`;
+}
+
 export function achievementProgress(item: { id: string; progress: number; target: number }) {
+  const remaining = Math.max(0, item.target - item.progress);
   if (item.id === 'reading-hour') {
     const value = item.progress / 60_000;
     const target = item.target / 60_000;
@@ -157,6 +167,7 @@ export function achievementProgress(item: { id: string; progress: number; target
     return {
       value,
       target,
+      remaining: remainingMinutes(remaining),
       text: `${value > 0 && shown === 0 ? '<0.1' : number(shown)} / ${number(target)} 分`,
     };
   }
@@ -164,6 +175,7 @@ export function achievementProgress(item: { id: string; progress: number; target
   return {
     value: item.progress,
     target: item.target,
+    remaining: remaining ? `あと${number(remaining)}${unit}` : '',
     text: `${number(item.progress)} / ${number(item.target)} ${unit}`,
   };
 }

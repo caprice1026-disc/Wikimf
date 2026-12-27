@@ -31,9 +31,13 @@ export function useResource<T>(path: string | null) {
     data: current?.data,
     error: current?.error,
     loading: path !== null && !current,
-    // A successful PATCH returns the full resource. Keep the form mounted.
+    // Accept a full mutation response only for the resource still on screen.
     replace: (data: T) => {
-      if (path) setResult({ path, revision, data });
+      setResult((previous) =>
+        previous && previous.path === path && previous.revision === revision
+          ? { path, revision, data }
+          : previous
+      );
     },
     reload: () => setRevision((value) => value + 1),
   };

@@ -43,14 +43,11 @@ export function ArticlePage() {
   }
   async function saveState() {
     if (!stateToSave || mutation.busy) return;
-    const saved = await mutation.run(
-      () => mutate(statePath, 'PUT', { state: stateToSave }),
-      '読書状態を更新しました。'
-    );
-    if (saved) {
-      setSelection(undefined);
-      value.reload();
-    }
+    const saved = await mutation.run(async () => {
+      const updated = await mutate<ReadingRecord>(statePath, 'PUT', { state: stateToSave });
+      value.replace(updated);
+    }, '読書状態を更新しました。');
+    if (saved) setSelection(undefined);
   }
   async function resetState() {
     if (!(await mutation.run(() => mutate(statePath, 'DELETE'), '自動推定に戻しました。'))) return;

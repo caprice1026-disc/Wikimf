@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ApiError, errorMessage } from './api';
+import { useAuth } from './auth';
 import {
   coveragePercent,
   achievementProgress,
@@ -24,6 +25,7 @@ export const stateLabels: Record<ReadingState, string> = {
 export function StatusChip({ state }: { state: ReadingState }) {
   return <span className={`status-chip ${state}`}>{stateLabels[state]}</span>;
 }
+
 export function PageHeader({
   title,
   description,
@@ -43,34 +45,76 @@ export function PageHeader({
     </header>
   );
 }
+
+type EmptyHeading = { heading?: 'h1' | 'h2' | 'h3' };
 export function EmptyState({
-  title = 'まだ読書記録がありません。',
-  description = 'Android Reader または Chrome Extension で Wikipedia を読むと、ここに記録が積み上がります。',
-  setup = true,
-}: {
-  title?: string;
-  description?: string;
-  setup?: boolean;
+  heading: Heading = 'h2',
+  title,
+  description,
+  illustrated = false,
+  children,
+}: EmptyHeading & {
+  title: string;
+  description: string;
+  illustrated?: boolean;
+  children?: ReactNode;
 }) {
   return (
     <div className="empty-state">
-      {setup ? (
+      {illustrated ? (
         <img className="empty-art" src={journal} width="1536" height="1024" alt="" />
       ) : (
         <span className="empty-mark">
           <Icon name="book" />
         </span>
       )}
-      <h3>{title}</h3>
+      <Heading className="empty-title">{title}</Heading>
       <p>{description}</p>
-      {setup && (
-        <Link className="button secondary" to="/app/settings/account#devices">
-          端末の設定を見る <Icon name="arrow" />
-        </Link>
-      )}
+      {children && <div className="empty-actions">{children}</div>}
     </div>
   );
 }
+
+export function EmptyLibrary({ heading }: EmptyHeading) {
+  const { collectionEnabled } = useAuth();
+  const paused = collectionEnabled === false;
+  return (
+    <EmptyState
+      heading={heading}
+      title="まだ読書記録がありません。"
+      illustrated
+      description={
+        paused
+          ? 'クラウド記録は停止中です。読書を記録するには、設定でクラウド記録をオンにし、Android Reader または Chrome 拡張を連携してください。'
+          : '連携した Android Reader または Chrome 拡張で Wikipedia を読むと、ここに記録が表示されます。'
+      }
+    >
+      {paused && (
+        <Link className="button" to="/app/settings/privacy#recording">
+          記録の設定を確認 <Icon name="arrow" />
+        </Link>
+      )}
+      <Link className="button secondary" to="/app/settings/account#devices">
+        端末の設定を見る <Icon name="arrow" />
+      </Link>
+    </EmptyState>
+  );
+}
+
+export function EmptyActivity({ heading }: EmptyHeading) {
+  return (
+    <EmptyState
+      heading={heading}
+      title="自動計測した読書活動はまだありません。"
+      description="手動で読書状態を設定した記事は Library で確認できます。"
+    >
+      <Link className="button secondary" to="/app/library">
+        Library を見る <Icon name="arrow" />
+      </Link>
+    </EmptyState>
+  );
+}
+
 export function ErrorNotice({ error, retry }: { error: unknown; retry?: () => void }) {
   const location = useLocation();
   const reauth = error instanceof ApiError && error.code === 'reauthentication_required';
@@ -96,6 +140,7 @@ export function ErrorNotice({ error, retry }: { error: unknown; retry?: () => vo
     </div>
   );
 }
+
 export function Resource<T>({
   value,
   children,
@@ -114,6 +159,7 @@ export function Resource<T>({
   if (value.error) return <ErrorNotice error={value.error} retry={value.reload} />;
   return value.data !== undefined ? children(value.data) : null;
 }
+
 export function MutationNotice({ value }: { value: { error?: unknown; notice: string } }) {
   return (
     <>
@@ -126,6 +172,7 @@ export function MutationNotice({ value }: { value: { error?: unknown; notice: st
     </>
   );
 }
+
 export function StatRail({ stats, period }: { stats: Stats; period: string }) {
   const { library, activity } = stats;
   const minutes = Math.floor(activity.active_ms / 60_000);
@@ -437,6 +484,7 @@ export function Achievements({ items }: { items: Achievement[] }) {
                     aria-valuetext={progress.text}
                   />
                   <small>{progress.text}</small>
+                  {progress.remaining && <strong>{progress.remaining}</strong>}
                 </div>
               )}
             </div>
@@ -507,6 +555,7 @@ export function ConfirmDialog({
     </dialog>
   );
 }
+
 export function TimezoneSelect({
   value,
   onChange,

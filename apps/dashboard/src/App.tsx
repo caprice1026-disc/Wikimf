@@ -1,4 +1,3 @@
-import { useEffect } from 'react';
 import {
   Link,
   Navigate,
@@ -9,51 +8,25 @@ import {
   useParams,
   useSearchParams,
 } from 'react-router-dom';
-import { apiUrl, ApiError, safeLoginReturn, setCsrfToken } from './api';
+import { apiUrl, ApiError, safeLoginReturn } from './api';
 import { Achievements, EmptyState, ErrorNotice, Resource } from './components';
 import { useResource } from './hooks';
 import { duration } from './format';
-import { AuthContext, useAuth } from './auth';
+import { AuthContext, useAuth, useSession } from './auth';
 import { BasicShell, AppShell, MorePage } from './Shell';
 import { OverviewPage, AchievementsPage } from './Overview';
 import { ActivityPage, LibraryPage, StatsPage } from './Records';
 import { ArticlePage } from './Article';
 import { AccountPage, PairingPage } from './Settings';
 import { PrivacyPage } from './Privacy';
-import type { Privacy, PublicProfile, User } from './types';
+import type { PublicProfile } from './types';
 import journal from './journal.webp';
 import { Icon } from './icons';
 
 export function App() {
-  const location = useLocation();
-  const needsAuth = location.pathname !== '/' && !location.pathname.startsWith('/u/');
-  const user = useResource<User>(needsAuth ? '/me' : null);
-  const privacy = useResource<Privacy>(
-    user.data && location.pathname !== '/login' ? '/me/privacy' : null
-  );
-  useEffect(() => {
-    setCsrfToken(user.data?.csrf_token || '');
-  }, [user.data]);
-  useEffect(() => {
-    const expired = () => {
-      setCsrfToken('');
-      user.reload();
-      privacy.reload();
-    };
-    window.addEventListener('wikimf:auth-expired', expired);
-    return () => window.removeEventListener('wikimf:auth-expired', expired);
-  }, []);
+  const session = useSession();
   return (
-    <AuthContext.Provider
-      value={{
-        user,
-        privacy,
-        refresh: () => {
-          user.reload();
-          privacy.reload();
-        },
-      }}
-    >
+    <AuthContext.Provider value={session}>
       {import.meta.env.VITE_LAN_TEST_MODE === '1' && (
         <div role="note" className="lan-notice">
           LAN HTTP 検証用 · 専用テストユーザー · <a href="/lan-login">検証ログイン</a>
@@ -84,13 +57,14 @@ export function App() {
           element={
             <BasicShell>
               <EmptyState
+                heading="h1"
                 title="ページが見つかりません。"
                 description="URL を確認するか、Overview へ戻ってください。"
-                setup={false}
-              />
-              <Link className="button" to="/app">
-                Overview へ
-              </Link>
+              >
+                <Link className="button" to="/app">
+                  Overview へ戻る
+                </Link>
+              </EmptyState>
             </BasicShell>
           }
         />

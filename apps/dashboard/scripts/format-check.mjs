@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {
+  achievementProgress,
   coveragePercent,
   isCalendarDate,
   libraryDate,
@@ -80,13 +81,21 @@ assert.deepEqual(
 assert.equal(week.at(-1).date, '2027-01-01');
 console.log('Dashboard date/time formatting checks: PASS (JST boundary and 23/25-hour DST days).');
 
-const { achievementProgress } = await import('../src/format.ts');
 const hour = (ms) => achievementProgress({ id: 'reading-hour', progress: ms, target: 3_600_000 });
 assert.equal(hour(0).text, '0 / 60 分');
 assert.equal(hour(1000).text, '<0.1 / 60 分');
 assert.equal(hour(90_000).text, '1.5 / 60 分');
 assert.equal(hour(3_599_999).text, '59.9 / 60 分');
 assert.equal(hour(3_600_000).text, '60 / 60 分');
+assert.equal(hour(47 * 60_000).remaining, 'あと13分');
+assert.equal(hour(90_000).remaining, 'あと58.5分');
+assert.equal(hour(3_599_999).remaining, 'あと1分未満');
+assert.equal(hour(3_600_000).remaining, '');
+assert.equal(achievementProgress({ id: 'footprints', progress: 7, target: 10 }).remaining, 'あと3記事');
+assert.equal(
+  achievementProgress({ id: 'two-languages', progress: 1, target: 2 }).remaining,
+  'あと1言語'
+);
 assert.equal(hour(90_000).value, 1.5);
 assert.equal(hour(90_000).target, 60);
 assert.equal(achievementProgress({ id: 'footprints', progress: 2, target: 10 }).text, '2 / 10 記事');

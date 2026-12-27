@@ -176,10 +176,9 @@ function LibrarySearch() {
 }
 
 export function AppShell() {
-  const { user, privacy, displayName } = useAuth();
+  const { privacy, displayName, collectionEnabled: recording } = useAuth();
   const location = useLocation();
   usePagePosition();
-  const recording = privacy.data?.collection_enabled ?? user.data?.collection_enabled;
   const initial = Array.from(displayName || 'W')[0];
   const current = location.pathname.startsWith('/app/articles/')
     ? typeof location.state?.returnTo === 'string'

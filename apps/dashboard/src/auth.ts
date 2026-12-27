@@ -1,26 +1,58 @@
-import { createContext, useContext } from 'react';
-import { mutate } from './api';
-import type { useResource } from './hooks';
+import { createContext, useContext, useEffect, useState } from 'react';
+import { useLocation } from 'react-router-dom';
+import { mutate, setCsrfToken } from './api';
+import { validTimezone } from './format';
+import { useResource } from './hooks';
 import type { User, Privacy } from './types';
 
-type AuthContextValue = {
-  user: ReturnType<typeof useResource<User>>;
-  privacy: ReturnType<typeof useResource<Privacy>>;
-  refresh: () => void;
-};
-export const AuthContext = createContext<AuthContextValue | null>(null);
+export function useSession() {
+  const { pathname } = useLocation();
+  const needsAuth = pathname !== '/' && !pathname.startsWith('/u/');
+  const user = useResource<User>(needsAuth ? '/me' : null);
+  const privacy = useResource<Privacy>(user.data && pathname !== '/login' ? '/me/privacy' : null);
+  const [savingPrivacy, setSavingPrivacy] = useState(false);
+  const displayName = privacy.data?.display_name ?? user.data?.display_name ?? '';
+  const collectionEnabled = privacy.data?.collection_enabled ?? user.data?.collection_enabled;
+
+  function refresh() {
+    user.reload();
+    privacy.reload();
+  }
+  useEffect(() => {
+    setCsrfToken(user.data?.csrf_token || '');
+  }, [user.data]);
+  useEffect(() => {
+    const expired = () => {
+      setCsrfToken('');
+      refresh();
+    };
+    window.addEventListener('wikimf:auth-expired', expired);
+    return () => window.removeEventListener('wikimf:auth-expired', expired);
+  }, []);
+
+  // Both forms write the same profile, even if the reader switches tabs mid-save.
+  async function savePrivacy(changes: Partial<Privacy>) {
+    setSavingPrivacy(true);
+    try {
+      const saved = await mutate<Privacy>('/me/privacy', 'PATCH', changes);
+      privacy.replace(saved);
+    } finally {
+      setSavingPrivacy(false);
+    }
+  }
+
+  return { user, privacy, refresh, displayName, collectionEnabled, savePrivacy, savingPrivacy };
+}
+
+export const AuthContext = createContext<ReturnType<typeof useSession> | null>(null);
+
 export function useAuth() {
   const auth = useContext(AuthContext);
   if (!auth) throw new Error('Missing AuthContext provider');
-  const { privacy, user } = auth;
-  const displayName = privacy.data?.display_name ?? user.data?.display_name ?? '';
-  async function savePrivacy(changes: Partial<Privacy>) {
-    const saved = await mutate<Privacy>('/me/privacy', 'PATCH', changes);
-    privacy.replace(saved);
-  }
-  return { ...auth, displayName, savePrivacy };
+  return auth;
 }
+
 export function useTimezone() {
-  const auth = useAuth();
-  return auth.privacy.data?.timezone || auth.user.data?.timezone || 'Asia/Tokyo';
+  const { privacy, user } = useAuth();
+  return validTimezone(privacy.data?.timezone ?? user.data?.timezone ?? null, 'Asia/Tokyo');
 }
