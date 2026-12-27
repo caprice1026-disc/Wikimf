@@ -18,7 +18,7 @@ export function validTimezone(value: string | null, fallback: string) {
   catch { return fallback; }
 }
 
-function localDate(date: Date, timezone: string) {
+export function localDate(date: Date, timezone: string) {
   const parts = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date);
   return `${parts.find(p => p.type === 'year')!.value}-${parts.find(p => p.type === 'month')!.value}-${parts.find(p => p.type === 'day')!.value}`;
 }
@@ -27,6 +27,26 @@ export function shiftDate(value: string, days: number) {
   date.setUTCDate(date.getUTCDate() + days);
   return date.toISOString().slice(0, 10);
 }
+export function weekEndingOn(daily: { date: string; active_ms: number }[], today: string) {
+  return Array.from({ length: 7 }, (_, index) => {
+    const date = shiftDate(today, index - 6);
+    return { date, active_ms: daily.find(day => day.date === date)?.active_ms ?? 0 };
+  });
+}
+
+export function readingDate(value: string, timezone: string, now = new Date()) {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return '日時不明';
+  const today = localDate(now, timezone);
+  const day = localDate(date, timezone);
+  const options = { timeZone: timezone, hour: '2-digit', minute: '2-digit' } as const;
+  if (day === today || day === shiftDate(today, -1)) {
+    return `${day === today ? '今日' : '昨日'} ${new Intl.DateTimeFormat('ja-JP', options).format(date)}`;
+  }
+  if (day.slice(0, 4) !== today.slice(0, 4)) return dateTime(value, timezone);
+  return new Intl.DateTimeFormat('ja-JP', { ...options, month: 'short', day: 'numeric' }).format(date);
+}
+
 export function zonedMidnight(value: string, timezone: string) {
   const midnight = Date.parse(`${value}T00:00:00Z`);
   let result = midnight;

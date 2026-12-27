@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { dateTime, duration, periodQuery, validTimezone, zonedMidnight } from '../src/format.ts';
+import { dateTime, duration, localDate, periodQuery, readingDate, validTimezone, weekEndingOn, zonedMidnight } from '../src/format.ts';
 
 assert.equal(zonedMidnight('2026-10-04', 'Asia/Tokyo'), '2026-10-03T15:00:00.000Z');
 const springStart = Date.parse(zonedMidnight('2026-03-08', 'America/New_York'));
@@ -16,6 +16,19 @@ assert.equal(validTimezone('Invalid/Zone', 'Asia/Tokyo'), 'Asia/Tokyo');
 assert.equal(duration(0), '0m');
 assert.equal(duration(1000), '<1m');
 assert.equal(dateTime(undefined, 'UTC'), '記録なし');
+const newYear = new Date('2026-12-31T15:05:00Z');
+assert.equal(localDate(newYear, 'Asia/Tokyo'), '2027-01-01');
+assert.equal(readingDate('2026-12-31T14:57:00Z', 'Asia/Tokyo', newYear), '昨日 23:57');
+assert.equal(readingDate('2026-12-31T14:57:00Z', 'UTC', newYear), '今日 14:57');
+assert.match(readingDate('2025-10-03T00:00:00Z', 'Asia/Tokyo', newYear), /2025年/);
+assert.equal(readingDate('unknown', 'Asia/Tokyo', newYear), '日時不明');
+const week = weekEndingOn([
+  { date: '2026-12-25', active_ms: 42000 },
+  { date: '2026-12-31', active_ms: 180000 },
+  { date: '2026-12-26', active_ms: 60500 },
+], '2027-01-01');
+assert.deepEqual(week.map(day => day.active_ms), [60500, 0, 0, 0, 0, 180000, 0]);
+assert.equal(week.at(-1).date, '2027-01-01');
 console.log('Dashboard date/time formatting checks: PASS (JST boundary and 23/25-hour DST days).');
 
 

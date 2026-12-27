@@ -1,17 +1,18 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ApiError, errorMessage } from './api';
-import { achievementProgress, dateTime, duration, number, shiftDate, sourceLabel } from './format';
+import { achievementProgress, dateTime, duration, localDate, number, readingDate, sourceLabel, weekEndingOn } from './format';
 import { Icon } from './icons';
+import journal from './journal.webp';
 import type { Achievement, Activity, ReadingState, Stats } from './types';
 
 export const stateLabels: Record<ReadingState, string> = { viewed: '○ 閲覧', partial: '◐ 途中まで', completed: '✓ 読了' };
 export function StatusChip({ state }: { state: ReadingState }) { return <span className={`status-chip ${state}`}>{stateLabels[state]}</span>; }
 export function PageHeader({ title, description, action }: { title: string; description?: string; action?: ReactNode }) {
-  return <header className="page-header"><div><p className="eyebrow">YOUR READING LEDGER</p><h1>{title}</h1>{description && <p className="muted">{description}</p>}</div>{action}</header>;
+  return <header className="page-header"><div><h1>{title}</h1>{description && <p className="muted">{description}</p>}</div>{action}</header>;
 }
 export function EmptyState({ title = 'まだ読書記録がありません。', description = 'Android Reader または Chrome Extension で Wikipedia を読むと、ここに記録が積み上がります。', setup = true }: { title?: string; description?: string; setup?: boolean }) {
-  return <div className="empty-state"><span className="empty-mark"><Icon name="book" /></span><h3>{title}</h3><p>{description}</p>{setup && <Link className="button secondary" to="/app/settings/account#devices">端末の設定を見る <Icon name="arrow" /></Link>}</div>;
+  return <div className="empty-state">{setup ? <img className="empty-art" src={journal} width="1536" height="1024" alt="" /> : <span className="empty-mark"><Icon name="book" /></span>}<h3>{title}</h3><p>{description}</p>{setup && <Link className="button secondary" to="/app/settings/account#devices">端末の設定を見る <Icon name="arrow" /></Link>}</div>;
 }
 export function ErrorNotice({ error, retry }: { error: unknown; retry?: () => void }) {
   const location = useLocation();
@@ -27,35 +28,142 @@ export function Resource<T>({ value, children }: { value: { data?: T; error?: un
 export function MutationNotice({ value }: { value: { error?: unknown; notice: string } }) {
   return <>{value.error && <ErrorNotice error={value.error} />}{value.notice && <p className="success-notice" role="status">✓ {value.notice}</p>}</>;
 }
-export function StatRail({ stats }: { stats: Stats }) {
-  return <div className="stat-rail"><div><strong>{number(stats.library.recorded_article_count)}</strong><span>記録した記事</span></div><div><strong>{number(stats.library.state_counts.completed)}</strong><span>現在の読了記事</span></div><div><strong>{duration(stats.activity.active_ms)}</strong><span>期間の読書時間</span></div><div><strong>{number(stats.activity.estimated_unique_read_chars)}</strong><span>期間の推定文字数</span></div></div>;
+export function StatRail({ stats, period = '選択期間' }: { stats: Stats; period?: string }) {
+  const { library, activity } = stats;
+  return <dl className="stat-rail">
+    <div>
+      <dt><Icon name="book" />記録した記事</dt>
+      <dd>{number(library.recorded_article_count)}<small>記事</small></dd>
+    </div>
+    <div>
+      <dt><Icon name="check" />現在の読了</dt>
+      <dd>{number(library.state_counts.completed)}<small>記事</small></dd>
+    </div>
+    <div>
+      <dt><Icon name="clock" />読書時間<span>{period}</span></dt>
+      <dd>{duration(activity.active_ms)}</dd>
+    </div>
+    <div>
+      <dt><Icon name="text" />推定文字数<span>{period}</span></dt>
+      <dd>{number(activity.estimated_unique_read_chars)}<small>字</small></dd>
+    </div>
+  </dl>;
 }
+
+function Coverage({ value }: { value: number | null | undefined }) {
+  if (value == null) return <span className="unmeasured" title="本文計測なし"><Icon name="book" /></span>;
+  const percent = Math.round(value * 100);
+  return <span className="coverage" role="meter" aria-label="本文の表示カバー率" aria-valuemin={0} aria-valuemax={100}
+    aria-valuenow={percent} title={`本文を${percent}%表示`}>
+    <svg viewBox="0 0 48 48" fill="none" strokeWidth="3.5" aria-hidden="true">
+      <circle cx="24" cy="24" r="21" stroke="var(--track)" />
+      {value > 0 && <circle cx="24" cy="24" r="21" stroke="currentColor" pathLength="100"
+        strokeDasharray={`${value * 100} 100`} strokeLinecap="round" transform="rotate(-90 24 24)" />}
+    </svg>
+    <span>{percent}<small>%</small></span>
+  </span>;
+}
+
 export function ReadingRow({ item, timezone, details = false }: { item: Activity; timezone: string; details?: boolean }) {
   const location = useLocation();
-  return <article className="reading-row"><div className="reading-main"><span className="reading-mark"><Icon name="book" /></span><div className="reading-copy"><div className="reading-title-line"><Link className="article-title" to={`/app/articles/${item.article_id}`} state={{ returnTo: location.state?.returnTo || location.pathname + location.search }}>{item.article.title}</Link><span className="wiki-badge">{item.article.wiki === 'jawiki' ? 'JA' : 'EN'}</span></div><div className="reading-meta"><StatusChip state={item.article_state ?? item.state} />{item.article_manual_state && <span className="manual-state-label">手動設定</span>}{(item.article_manual_state || (item.article_state && item.article_state !== item.state)) && <span className="session-state-label">この回の自動推定: {stateLabels[item.state]}</span>}<span><Icon name="clock" />{duration(item.active_ms)} active</span><span>{item.measurement_status === 'time_only' ? '本文計測なし' : number(item.estimated_read_chars) + ' 推定文字'}</span><span><Icon name={item.source === 'android_reader' ? 'phone' : 'globe'} />{sourceLabel(item.source)}</span>{item.pending_sync && <span className="pending-label">同期を確認中</span>}</div>{item.coverage != null && <div className="reading-coverage"><span className="coverage-track" role="meter" aria-label="本文の表示カバー率" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(item.coverage * 100)}><span style={{ width: `${item.coverage * 100}%` }} /></span><span>{Math.round(item.coverage * 100)}% 表示</span></div>}</div></div><time dateTime={item.session_started_at}>{dateTime(item.session_started_at, timezone)}</time>{details && <details className="measurement"><summary>計測の詳細</summary><p>推定文字数は表示した本文と時間上限（日本語1,800字/分・英語1,000字/分）の小さい方です。読了は表示カバー率80%以上・アクティブ時間30秒以上です。</p><p>カバー率 {item.coverage == null ? '計測なし' : Math.round(item.coverage * 100) + '%'} · 自動推定{item.measurement_status === 'time_only' && ' · 本文を計測できなかったため、時間のみ記録'}{item.quarantined && ' · 整合性の確認中'}</p><p className="muted">判定ルール: {item.judgement_policy_version || '不明'}</p></details>}</article>;
+  const state = item.article_state ?? item.state;
+  const timeOnly = item.measurement_status === 'time_only' || item.coverage == null;
+  const differs = item.article_manual_state || state !== item.state;
+  return <article className="reading-row">
+    <div className="reading-main">
+      <Coverage value={timeOnly ? null : item.coverage} />
+      <div className="reading-copy">
+        <div className="reading-title-line">
+          <Link className="article-title" to={`/app/articles/${item.article_id}`}
+            state={{ returnTo: location.state?.returnTo || location.pathname + location.search }}>{item.article.title}</Link>
+          <span className="wiki-badge">{item.article.wiki === 'jawiki' ? 'JA' : 'EN'}</span>
+        </div>
+        <div className="reading-meta">
+          <StatusChip state={state} />
+          {item.article_manual_state && <span className="manual-state-label">手動設定</span>}
+          <span><Icon name="clock" />{duration(item.active_ms)}</span>
+          <span>{timeOnly ? '本文計測なし' : `推定 ${number(item.estimated_read_chars)}字`}</span>
+          <span><Icon name={item.source === 'android_reader' ? 'phone' : 'globe'} />{sourceLabel(item.source)}</span>
+          {item.pending_sync && <span className="pending-label">同期を確認中</span>}
+          {differs && <span className="session-state-label">この回の自動推定　{stateLabels[item.state]}</span>}
+        </div>
+      </div>
+      <time dateTime={item.session_started_at} title={dateTime(item.session_started_at, timezone)}>
+        {details ? dateTime(item.session_started_at, timezone) : readingDate(item.session_started_at, timezone)}
+      </time>
+      <Icon name="chevron" className="row-arrow" />
+    </div>
+    {details && <details className="measurement">
+      <summary>計測の詳細</summary>
+      <p>推定文字数は表示した本文と時間上限（日本語1,800字/分・英語1,000字/分）の小さい方です。読了は表示カバー率80%以上・アクティブ時間30秒以上です。</p>
+      <p>カバー率 {item.coverage == null ? '計測なし' : Math.round(item.coverage * 100) + '%'} · 自動推定{timeOnly && ' · 本文を計測できなかったため、時間のみ記録'}{item.quarantined && ' · 整合性の確認中'}</p>
+      <p className="muted">判定ルール　{item.judgement_policy_version || '不明'}</p>
+    </details>}
+  </article>;
 }
-export function DailyBars({ daily, timezone, columns = false }: { daily: Stats['daily']; timezone: string; columns?: boolean }) {
-  if (columns) {
-    const parts = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
-    const today = ['year', 'month', 'day'].map(type => parts.find(part => part.type === type)!.value).join('-');
-    const days = Array.from({ length: 7 }, (_, index) => { const date = shiftDate(today, index - 6); return { date, active_ms: daily.find(day => day.date === date)?.active_ms || 0 }; });
-    const maximum = Math.max(...days.map(day => day.active_ms), 1);
-    return <><div className="daily-columns" aria-label={`${timezone} の直近7日間の読書時間`}>{days.map(day => <div className="daily-column" key={day.date} title={`${day.date}: ${duration(day.active_ms)}`}><strong>{duration(day.active_ms)}</strong><div className="column-track"><span style={{ height: `${day.active_ms / maximum * 100}%` }} /></div><time dateTime={day.date}>{new Intl.DateTimeFormat('ja-JP', { timeZone: 'UTC', weekday: 'short' }).format(new Date(`${day.date}T12:00:00Z`))}</time></div>)}</div><p className="chart-range">{dateTime(`${days[0].date}T12:00:00Z`, 'UTC', true)} — {dateTime(`${today}T12:00:00Z`, 'UTC', true)}</p></>;
-  }
-  const maximum = Math.max(...daily.map(day => day.active_ms), 1);
-  return <div className="daily-bars" aria-label={`${timezone} の日別読書時間`}>{daily.length === 0 ? <p className="muted">この期間の読書時間はまだありません。</p> : daily.map(day => <div className="daily-bar" key={day.date}><span>{dateTime(`${day.date}T12:00:00Z`, 'UTC', true)}</span><div><span style={{ width: `${day.active_ms / maximum * 100}%` }} /></div><strong>{duration(day.active_ms)}</strong></div>)}</div>;
+
+type ChartProps = { daily: Stats['daily']; timezone: string };
+
+export function WeeklyChart({ daily, timezone }: ChartProps) {
+  const today = localDate(new Date(), timezone);
+  const days = weekEndingOn(daily, today);
+  const maximum = Math.max(1, ...days.map(day => day.active_ms));
+  const weekday = new Intl.DateTimeFormat('ja-JP', { timeZone: 'UTC', weekday: 'short' });
+  const shortDate = (day: string) => dateTime(day, 'UTC', true);
+  return <figure className="weekly-chart">
+    <figcaption>{shortDate(days[0].date)} – {shortDate(today)}<span>{timezone}</span></figcaption>
+    <div className="daily-columns" role="group" aria-label="直近7日間の読書時間。各日を選ぶとその日に読み始めた記事を表示します。">
+      {days.map(({ date, active_ms }) => {
+        const label = `${shortDate(date)}の読書時間 ${duration(active_ms)}。この日の履歴を見る`;
+        return <Link className="daily-column" key={date} to={`/app/activity?from=${date}&to=${date}`} aria-label={label} title={label}>
+          <span className="column-track">
+            <span style={{ height: `${active_ms / maximum * 100}%` }}>
+              <strong>{active_ms >= 3600000 ? `${Math.floor(active_ms / 60000)}m` : duration(active_ms)}</strong>
+            </span>
+          </span>
+          <time dateTime={date}>{weekday.format(new Date(date))}</time>
+        </Link>;
+      })}
+    </div>
+  </figure>;
 }
+
+export function DailyBars({ daily, timezone }: ChartProps) {
+  const maximum = Math.max(1, ...daily.map(day => day.active_ms));
+  return <div className="daily-bars" role="group" aria-label={`${timezone} の日別読書時間`}>
+    {daily.length === 0 ? <p className="muted">この期間の読書時間はまだありません。</p> :
+      daily.map(day => <div className="daily-bar" key={day.date}>
+        <time dateTime={day.date} title={day.date}>{dateTime(day.date, 'UTC', true)}</time>
+        <div><span style={{ width: `${day.active_ms / maximum * 100}%` }} /></div>
+        <strong>{duration(day.active_ms)}</strong>
+      </div>)}
+  </div>;
+}
+
 export function Achievements({ items }: { items: Achievement[] }) {
+  if (!items.length) return null;
   return <div className="achievement-grid">{items.map(item => {
     const progress = achievementProgress(item);
-    return <article className={`achievement ${item.earned ? 'earned' : ''}`} key={item.id}><span className="achievement-icon"><Icon name={item.earned ? 'spark' : 'book'} /></span><p className="eyebrow">{item.earned ? 'ACHIEVED' : 'NEXT CHAPTER'}</p><h3>{item.name}</h3><p>{item.description}</p>{!item.earned && <><progress aria-label={item.name} value={progress.value} max={progress.target} /><small>{progress.text}</small></>}</article>;
+    const icon = item.id === 'reading-hour' ? 'clock' : item.id === 'two-languages' ? 'globe' : 'book';
+    return <article className={`achievement ${item.earned ? 'earned' : ''}`} key={item.id}>
+      <span className="achievement-icon"><Icon name={item.earned ? 'award' : icon} /></span>
+      <div>
+        <h3>{item.name}</h3><p>{item.description}</p>
+        {item.earned ? <small className="earned-label"><Icon name="check" />獲得済み</small> :
+          <div className="achievement-progress">
+            <progress aria-label={item.name} value={progress.value} max={progress.target} aria-valuetext={progress.text} />
+            <small>{progress.text}</small>
+          </div>}
+      </div>
+    </article>;
   })}</div>;
 }
+
 export function ConfirmDialog({ title, children, label = '削除する', busy, onConfirm, onClose, requireWord = false, destructive = true }: { title: string; children: ReactNode; label?: string; busy: boolean; onConfirm: () => void; onClose: () => void; requireWord?: boolean; destructive?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   const form = useRef<HTMLFormElement>(null);
   useEffect(() => { ref.current?.showModal(); return () => ref.current?.close(); }, []);
-  return <dialog ref={ref} onCancel={event => { event.preventDefault(); if (!busy) onClose(); }} aria-labelledby="confirm-title"><form ref={form} onSubmit={event => { event.preventDefault(); if (form.current?.reportValidity()) onConfirm(); }}><p className="eyebrow">PLEASE CONFIRM</p><h2 id="confirm-title">{title}</h2><div className="dialog-copy">{children}</div>{requireWord && <label className="field">確認のため DELETE と入力してください<input autoComplete="off" pattern="DELETE" required aria-label="削除の確認" /></label>}<div className="dialog-actions"><button type="button" className="secondary" disabled={busy} onClick={onClose} autoFocus>キャンセル</button><button className={destructive ? 'danger' : undefined} disabled={busy}>{busy ? '処理中…' : label}</button></div></form></dialog>;
+  return <dialog ref={ref} onCancel={event => { event.preventDefault(); if (!busy) onClose(); }} aria-labelledby="confirm-title"><form ref={form} onSubmit={event => { event.preventDefault(); if (form.current?.reportValidity()) onConfirm(); }}><h2 id="confirm-title">{title}</h2><div className="dialog-copy">{children}</div>{requireWord && <label className="field">確認のため DELETE と入力してください<input autoComplete="off" pattern="DELETE" required aria-label="削除の確認" /></label>}<div className="dialog-actions"><button type="button" className="secondary" disabled={busy} onClick={onClose} autoFocus>キャンセル</button><button className={destructive ? 'danger' : undefined} disabled={busy}>{busy ? '処理中…' : label}</button></div></form></dialog>;
 }
 export function TimezoneSelect({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   const browser = Intl.DateTimeFormat().resolvedOptions().timeZone;

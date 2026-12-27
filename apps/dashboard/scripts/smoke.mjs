@@ -112,6 +112,14 @@ try {
   await page.getByRole('heading', { name: 'Reading journal', exact: true }).waitFor();
   await page.locator('.profile-name').filter({ hasText: 'Reader fixture' }).waitFor();
   await page.getByRole('link', { name: article.title }).waitFor();
+  await page.locator('.daily-column').last().waitFor();
+  assert.equal(await page.locator('.stat-rail dd').count(), 4);
+  assert.equal(await page.locator('.daily-column').count(), 7);
+  assert.equal(await page.getByRole('meter').first().getAttribute('aria-valuenow'), '50');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.getByRole('button', { name: 'ライトモードに切り替え' }).waitFor();
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.getByRole('button', { name: 'ダークモードに切り替え' }).waitFor();
   await page.screenshot({ path: new URL('../output/redesign-overview-desktop-fixture.png', import.meta.url).pathname.replace(/^\/(\w:)/, '$1'), fullPage: true });
   assert.equal(await page.locator('body').evaluate(el => el.scrollWidth > window.innerWidth), false);
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -123,6 +131,20 @@ try {
   await page.screenshot({ path: new URL('../output/redesign-overview-dark-desktop-fixture.png', import.meta.url).pathname.replace(/^\/(\w:)/, '$1'), fullPage: true });
   await page.getByRole('button', { name: 'ライトモードに切り替え' }).click();
 
+  const day = page.locator('.daily-column').first();
+  const date = await day.locator('time').getAttribute('datetime');
+  await day.click();
+  await page.waitForURL(`**/app/activity?from=${date}&to=${date}`);
+  assert.equal(await page.getByLabel('開始日').inputValue(), date);
+  assert.equal(await page.getByLabel('終了日').inputValue(), date);
+  await page.goBack();
+  const quickSearch = page.getByRole('searchbox', { name: 'ライブラリを検索' });
+  await quickSearch.fill('  量子  ');
+  await quickSearch.press('Enter');
+  await page.waitForURL(/\/app\/library\?query=/);
+  assert.equal(new URL(page.url()).searchParams.get('query'), '量子');
+  await page.locator('.library-row').getByRole('link', { name: article.title }).waitFor();
+  assert.equal(await page.locator('.library-row').count(), 1);
 
   await page.goto(`${base}/app/achievements`);
   await page.getByRole('heading', { name: 'Achievements', exact: true }).waitFor();
@@ -280,10 +302,15 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: new URL('../output/redesign-overview-phone-fixture.png', import.meta.url).pathname.replace(/^\/(\w:)/, '$1'), fullPage: true });
   assert.equal(await page.locator('body').evaluate(el => el.scrollWidth > window.innerWidth), false, 'phone overview has no horizontal overflow');
+  assert.ok(await page.locator('.stat-rail').evaluate(el => el.scrollWidth <= el.clientWidth), 'all four metrics fit at once');
+  assert.ok(await page.locator('.reading-main .article-title').evaluate(el =>
+    el.getBoundingClientRect().bottom < document.querySelector('.mobile-nav').getBoundingClientRect().top
+  ), 'first reading is visible above the phone tabs');
   await page.getByRole('button', { name: 'ダークモードに切り替え' }).click();
   await page.screenshot({ path: new URL('../output/redesign-overview-dark-phone-fixture.png', import.meta.url).pathname.replace(/^\/(\w:)/, '$1'), fullPage: true });
   await page.getByRole('button', { name: 'ライトモードに切り替え' }).click();
-  await page.goto(`${base}/app/library`);
+  await page.getByRole('link', { name: 'ライブラリを検索' }).click();
+  await page.locator('#library-search:focus').waitFor();
   await page.getByRole('link', { name: article2.title }).waitFor();
   assert.equal(await page.locator('body').evaluate(el => el.scrollWidth > window.innerWidth), false, 'long library title wraps');
   await page.screenshot({ path: new URL('../output/redesign-library-phone-fixture.png', import.meta.url).pathname.replace(/^\/(\w:)/, '$1'), fullPage: true });
@@ -307,6 +334,8 @@ try {
   await page.getByRole('button', { name: 'ダークモードに切り替え' }).click();
   assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
   await page.screenshot({ path: new URL('../output/redesign-empty-dark-phone-fixture.png', import.meta.url).pathname.replace(/^\/(\w:)/, '$1'), fullPage: true });
+  await page.getByRole('link', { name: '端末の設定を見る' }).click();
+  await page.locator('#devices:focus').waitFor();
   await page.goto(`${base}/app/settings/privacy`);
   await page.getByRole('button', { name: 'アカウントを削除', exact: true }).click();
   assert.equal(mutations.some(item => item.path === '/me' && item.method === 'DELETE'), false);
@@ -323,6 +352,12 @@ try {
   await page.getByRole('heading', { name: '続きは、あなたのページで。' }).waitFor();
   assert.ok(page.url().includes('/login'));
   assert.deepEqual(problems, [], 'no uncaught browser errors');
-  await writeFile(new URL('../output/redesign-browser-smoke.json', import.meta.url), JSON.stringify({ result: 'pass', fixture: 'synthetic', verified: ['auth-required', 'manual-auto-state', 'csrf', 'article-delete-reload', 'privacy-consent-independent-switches', 'json-export', 'last-identity-protection', 'device-revoke-confirmation', 'explicit-device-approval', 'timezone-url-validation', 'public-schema-isolation', 'partial-error-retry', 'desktop-phone-no-overflow', 'all-history-delete-reload', 'dark-mode', 'account-delete-confirmation-logout', 'expired-session-reauthentication', 'recent-auth-403-boundary', 'reauth-dialog-cancel-no-post', 'reauth-provider-cancel', 'reauth-provider-selection-post-csrf', 'reauth-success-no-auto-replay-csrf-rotation', 'keyboard-focus-reduced-motion', 'all-routes-visual-consistency', 'loading-state-network-delay', 'unlink-selected-provider-reauth-fallback'], apiMutations: mutations.length, browserErrors: problems.length }, null, 2));
-  console.log('Dashboard synthetic browser smoke: PASS (26 workflows, desktop and 390px phone).');
+  const verified = [
+    'system-appearance', 'daily-chart-activity-filter', 'overview-library-search', 'compact-search-focus', 'empty-device-link',
+    'auth-required', 'manual-auto-state', 'csrf', 'article-delete-reload', 'privacy-consent-independent-switches', 'json-export', 'last-identity-protection', 'device-revoke-confirmation', 'explicit-device-approval', 'timezone-url-validation', 'public-schema-isolation', 'partial-error-retry', 'desktop-phone-no-overflow', 'all-history-delete-reload', 'dark-mode', 'account-delete-confirmation-logout', 'expired-session-reauthentication', 'recent-auth-403-boundary', 'reauth-dialog-cancel-no-post', 'reauth-provider-cancel', 'reauth-provider-selection-post-csrf', 'reauth-success-no-auto-replay-csrf-rotation', 'keyboard-focus-reduced-motion', 'all-routes-visual-consistency', 'loading-state-network-delay', 'unlink-selected-provider-reauth-fallback',
+  ];
+  await writeFile(new URL('../output/redesign-browser-smoke.json', import.meta.url), JSON.stringify({
+    result: 'pass', fixture: 'synthetic', verified, apiMutations: mutations.length, browserErrors: problems.length,
+  }, null, 2));
+  console.log(`Dashboard synthetic browser smoke: PASS (${verified.length} workflows, desktop and 390px phone).`);
 } finally { await browser.close(); }
