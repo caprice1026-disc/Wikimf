@@ -4,113 +4,387 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium, webkit } from 'playwright';
 
 const base = process.env.DASHBOARD_URL || 'http://127.0.0.1:5173';
-const browser = process.env.DASHBOARD_BROWSER === 'webkit'
-  ? await webkit.launch({ headless: true })
-  : await chromium.launch({ channel: 'chrome', headless: true });
+const browser =
+  process.env.DASHBOARD_BROWSER === 'webkit'
+    ? await webkit.launch({ headless: true })
+    : await chromium.launch({ channel: 'chrome', headless: true });
 const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
 const page = await context.newPage();
 const problems = [];
-page.on('pageerror', error => problems.push(error.message));
+page.on('pageerror', (error) => problems.push(error.message));
 const now = new Date().toISOString();
-const article = { article_id: '40000000-0000-4000-8000-000000000001', wiki: 'jawiki', page_id: 12345, title: '量子力学 — これはブラウザ検証用の合成データです', canonical_url: 'https://ja.wikipedia.org/wiki/量子力学' };
-const article2 = { ...article, article_id: '40000000-0000-4000-8000-000000000002', wiki: 'enwiki', title: 'Elliptic curve cryptography and a deliberately long synthetic title for responsive verification', canonical_url: 'https://en.wikipedia.org/wiki/Elliptic_curve_cryptography' };
-const activity = { article, article_id: article.article_id, session_id: 'session-fixture-1', source: 'android_reader', session_started_at: now, state: 'partial', active_ms: 480000, estimated_read_chars: 2000, coverage: 0.5, evidence: 'inferred', judgement_policy_version: 'reading-v1', pending_sync: false, quarantined: false };
-const record = { article, article_id: article.article_id, effective_state: 'partial', inferred_state: 'partial', manual_state: null, evidence: 'inferred', active_ms: 480000, estimated_read_chars: 2000, coverage: 0.5, last_read_at: now, activity_count: 1, pending_sync: false, activities: [activity] };
-let authenticated = false, records = [structuredClone(record), { ...structuredClone(record), article: article2, article_id: article2.article_id }];
-let activities = [activity, { ...activity, article: article2, article_id: article2.article_id, session_id: 'session-fixture-2', source: 'chrome_extension' }];
-let privacy = { collection_enabled: false, consent_version: null, profile_public: false, publish_total_time: false, publish_achievements: false, timezone: 'Asia/Tokyo', display_name: 'Reader fixture' };
-let identities = [{ provider: 'google', linked_at: now }], expectedReauthProvider = 'google';
-let devices = [{ device_id: 'device-fixture-1', display_name: 'Pixel fixture', source: 'android_reader', created_at: now, expires_at: now, last_used_at: now, revoked: false }];
-const mutations = [], requests = [];
-let delayActivities = 0, failActivities = false, requireRecentAuth = false, reauthMode = 'cancelled', csrf = 'synthetic-csrf';
-const earned = [{ id: 'first-reading', name: 'First page', description: '検証用の節目', earned: true, progress: 1, target: 1 }];
-const goals = [{id:'reading-hour',name:'継続した読書',description:'読書時間を合計60分',earned:false,progress:90_000,target:3_600_000},{id:'footprints',name:'読書の足跡',description:'10記事の読書を自動で記録',earned:false,progress:2,target:10}];
+const article = {
+  article_id: '40000000-0000-4000-8000-000000000001',
+  wiki: 'jawiki',
+  page_id: 12345,
+  title: '量子力学 — これはブラウザ検証用の合成データです',
+  canonical_url: 'https://ja.wikipedia.org/wiki/量子力学',
+};
+const article2 = {
+  ...article,
+  article_id: '40000000-0000-4000-8000-000000000002',
+  wiki: 'enwiki',
+  title:
+    'Elliptic curve cryptography and a deliberately long synthetic title for responsive verification',
+  canonical_url: 'https://en.wikipedia.org/wiki/Elliptic_curve_cryptography',
+};
+const activity = {
+  article,
+  article_id: article.article_id,
+  session_id: 'session-fixture-1',
+  source: 'android_reader',
+  session_started_at: now,
+  state: 'partial',
+  active_ms: 480000,
+  estimated_read_chars: 2000,
+  coverage: 0.5,
+  evidence: 'inferred',
+  judgement_policy_version: 'reading-v1',
+  pending_sync: false,
+  quarantined: false,
+};
+const record = {
+  article,
+  article_id: article.article_id,
+  effective_state: 'partial',
+  inferred_state: 'partial',
+  manual_state: null,
+  evidence: 'inferred',
+  active_ms: 480000,
+  estimated_read_chars: 2000,
+  coverage: 0.5,
+  last_read_at: now,
+  activity_count: 1,
+  pending_sync: false,
+  activities: [activity],
+};
+let authenticated = false,
+  records = [
+    structuredClone(record),
+    { ...structuredClone(record), article: article2, article_id: article2.article_id },
+  ];
+let activities = [
+  activity,
+  {
+    ...activity,
+    article: article2,
+    article_id: article2.article_id,
+    session_id: 'session-fixture-2',
+    source: 'chrome_extension',
+  },
+];
+let privacy = {
+  collection_enabled: false,
+  consent_version: null,
+  profile_public: false,
+  publish_total_time: false,
+  publish_achievements: false,
+  timezone: 'Asia/Tokyo',
+  display_name: 'Reader fixture',
+};
+let identities = [{ provider: 'google', linked_at: now }],
+  expectedReauthProvider = 'google';
+let devices = [
+  {
+    device_id: 'device-fixture-1',
+    display_name: 'Pixel fixture',
+    source: 'android_reader',
+    created_at: now,
+    expires_at: now,
+    last_used_at: now,
+    revoked: false,
+  },
+];
+const mutations = [],
+  requests = [];
+let delayActivities = 0,
+  failActivities = false,
+  requireRecentAuth = false,
+  reauthMode = 'cancelled',
+  csrf = 'synthetic-csrf';
+const earned = [
+  {
+    id: 'first-reading',
+    name: 'First page',
+    description: '検証用の節目',
+    earned: true,
+    progress: 1,
+    target: 1,
+  },
+];
+const goals = [
+  {
+    id: 'reading-hour',
+    name: '継続した読書',
+    description: '読書時間を合計60分',
+    earned: false,
+    progress: 90_000,
+    target: 3_600_000,
+  },
+  {
+    id: 'footprints',
+    name: '読書の足跡',
+    description: '10記事の読書を自動で記録',
+    earned: false,
+    progress: 2,
+    target: 10,
+  },
+];
 
-await page.route('**/api/v1/**', async route => {
+await page.route('**/api/v1/**', async (route) => {
   const request = route.request();
   const url = new URL(request.url());
   const path = url.pathname.replace('/api/v1', '');
   const method = request.method();
   requests.push({ path, method, query: url.search });
-  let status = 200, body = {};
+  let status = 200,
+    body = {};
   if (method !== 'GET') {
-    mutations.push({ path, method, body: request.postDataJSON(), csrf: request.headers()['x-csrf-token'] });
+    mutations.push({
+      path,
+      method,
+      body: request.postDataJSON(),
+      csrf: request.headers()['x-csrf-token'],
+    });
     assert.equal(request.headers()['x-csrf-token'], csrf, 'management mutation carries CSRF');
   }
-  if (path.startsWith('/profiles/')) body = { user_id: 'public-fixture', display_name: 'Public fixture', active_ms: 480000, achievements: earned };
-  else if (!authenticated) { status = 401; body = { error: { code: 'authentication_required' } }; }
-  else if (requireRecentAuth && ((path === '/me/privacy' && method === 'PATCH' && ['profile_public', 'publish_total_time', 'publish_achievements'].some(key => request.postDataJSON()[key] === true && !privacy[key])) || (method === 'DELETE' && ['/me', '/me/history'].includes(path)) || path.endsWith('/link'))) { status = 403; body = { error: { code: 'reauthentication_required' } }; }
-  else if (/^\/auth\/(google|github)\/reauthenticate$/.test(path)) {
+  if (path.startsWith('/profiles/'))
+    body = {
+      user_id: 'public-fixture',
+      display_name: 'Public fixture',
+      active_ms: 480000,
+      achievements: earned,
+    };
+  else if (!authenticated) {
+    status = 401;
+    body = { error: { code: 'authentication_required' } };
+  } else if (
+    requireRecentAuth &&
+    ((path === '/me/privacy' &&
+      method === 'PATCH' &&
+      ['profile_public', 'publish_total_time', 'publish_achievements'].some(
+        (key) => request.postDataJSON()[key] === true && !privacy[key]
+      )) ||
+      (method === 'DELETE' && ['/me', '/me/history'].includes(path)) ||
+      path.endsWith('/link'))
+  ) {
+    status = 403;
+    body = { error: { code: 'reauthentication_required' } };
+  } else if (/^\/auth\/(google|github)\/reauthenticate$/.test(path)) {
     assert.equal(method, 'POST');
-    assert.equal(path, `/auth/${expectedReauthProvider}/reauthenticate`, 'selected linked provider is posted');
+    assert.equal(
+      path,
+      `/auth/${expectedReauthProvider}/reauthenticate`,
+      'selected linked provider is posted'
+    );
     const target = url.searchParams.get('return_to');
     assert.ok(['/app/settings/account', '/app/settings/privacy'].includes(target));
-    if (reauthMode === 'success') { requireRecentAuth = false; csrf = 'synthetic-csrf-rotated'; }
-    body = { authorization_url: `${base}${target}?${reauthMode === 'success' ? 'reauthenticated=1' : 'reauth_error=reauthentication_cancelled'}` };
-  }
-  else if (path === '/me') {
-    if (method === 'DELETE') { assert.equal(request.postDataJSON().confirmation, 'DELETE'); authenticated = false; records = []; activities = []; body = { deleted: true }; }
-    else body = { user_id: 'fixture-user', display_name: privacy.display_name, csrf_token: csrf, recent_auth_until: requireRecentAuth ? null : new Date(Date.now() + 600000).toISOString(), timezone: privacy.timezone, recording_epoch: 1, collection_enabled: privacy.collection_enabled };
-  }
-  else if (path === '/me/privacy') { if (method === 'PATCH') { assert.equal(Object.values(request.postDataJSON()).includes(null), false, 'PATCH omits unset consent instead of sending null'); privacy = { ...privacy, ...request.postDataJSON() }; } body = privacy; }
-  else if (path === '/me/stats') body = {
-    library: { recorded_article_count: records.length, qualified_article_count: records.length, state_counts: { viewed: 0, partial: records.filter(item => item.effective_state === 'partial').length, completed: records.filter(item => item.effective_state === 'completed').length }, completed_inferred_count: 0, completed_self_reported_count: records.filter(item => item.manual_state === 'completed').length },
-    activity: { activity_count: activities.length, qualified_article_count: records.length, active_ms: activities.length * 480000, estimated_unique_read_chars: records.length * 2000 },
-    daily: [{ date: now.slice(0, 10), active_ms: activities.length * 480000 }], by_wiki: { jawiki: { active_ms: 480000, activity_count: 1 }, enwiki: { active_ms: 480000, activity_count: 1 } }, pending_recalculation: false, as_of: now, timezone: url.searchParams.get('timezone') || 'Asia/Tokyo',
-  };
+    if (reauthMode === 'success') {
+      requireRecentAuth = false;
+      csrf = 'synthetic-csrf-rotated';
+    }
+    body = {
+      authorization_url: `${base}${target}?${reauthMode === 'success' ? 'reauthenticated=1' : 'reauth_error=reauthentication_cancelled'}`,
+    };
+  } else if (path === '/me') {
+    if (method === 'DELETE') {
+      assert.equal(request.postDataJSON().confirmation, 'DELETE');
+      authenticated = false;
+      records = [];
+      activities = [];
+      body = { deleted: true };
+    } else
+      body = {
+        user_id: 'fixture-user',
+        display_name: privacy.display_name,
+        csrf_token: csrf,
+        recent_auth_until: requireRecentAuth ? null : new Date(Date.now() + 600000).toISOString(),
+        timezone: privacy.timezone,
+        recording_epoch: 1,
+        collection_enabled: privacy.collection_enabled,
+      };
+  } else if (path === '/me/privacy') {
+    if (method === 'PATCH') {
+      assert.equal(
+        Object.values(request.postDataJSON()).includes(null),
+        false,
+        'PATCH omits unset consent instead of sending null'
+      );
+      privacy = { ...privacy, ...request.postDataJSON() };
+    }
+    body = privacy;
+  } else if (path === '/me/stats')
+    body = {
+      library: {
+        recorded_article_count: records.length,
+        qualified_article_count: records.length,
+        state_counts: {
+          viewed: 0,
+          partial: records.filter((item) => item.effective_state === 'partial').length,
+          completed: records.filter((item) => item.effective_state === 'completed').length,
+        },
+        completed_inferred_count: 0,
+        completed_self_reported_count: records.filter((item) => item.manual_state === 'completed')
+          .length,
+      },
+      activity: {
+        activity_count: activities.length,
+        qualified_article_count: records.length,
+        active_ms: activities.length * 480000,
+        estimated_unique_read_chars: records.length * 2000,
+      },
+      daily: [{ date: now.slice(0, 10), active_ms: activities.length * 480000 }],
+      by_wiki: {
+        jawiki: { active_ms: 480000, activity_count: 1 },
+        enwiki: { active_ms: 480000, activity_count: 1 },
+      },
+      pending_recalculation: false,
+      as_of: now,
+      timezone: url.searchParams.get('timezone') || 'Asia/Tokyo',
+    };
   else if (path === '/me/activities') {
-    if (delayActivities) await new Promise(resolve => setTimeout(resolve, delayActivities));
-    if (failActivities) { status = 503; body = { error: { code: 'temporarily_unavailable' } }; }
-    else body = { items: activities.filter(item => !url.searchParams.get('source') || item.source === url.searchParams.get('source')), next_cursor: null };
-  }
-  else if (path === '/me/articles') body = { items: records.filter(item => (!url.searchParams.get('state') || item.effective_state === url.searchParams.get('state')) && (!url.searchParams.get('query') || item.article.title.includes(url.searchParams.get('query')))), next_cursor: null };
+    if (delayActivities) await new Promise((resolve) => setTimeout(resolve, delayActivities));
+    if (failActivities) {
+      status = 503;
+      body = { error: { code: 'temporarily_unavailable' } };
+    } else
+      body = {
+        items: activities.filter(
+          (item) => !url.searchParams.get('source') || item.source === url.searchParams.get('source')
+        ),
+        next_cursor: null,
+      };
+  } else if (path === '/me/articles')
+    body = {
+      items: records.filter(
+        (item) =>
+          (!url.searchParams.get('state') || item.effective_state === url.searchParams.get('state')) &&
+          (!url.searchParams.get('query') || item.article.title.includes(url.searchParams.get('query')))
+      ),
+      next_cursor: null,
+    };
   else if (path.endsWith('/state')) {
-    const item = records.find(item => path.includes(item.article_id));
+    const item = records.find((item) => path.includes(item.article_id));
     item.manual_state = method === 'PUT' ? request.postDataJSON().state : null;
     item.effective_state = item.manual_state || item.inferred_state;
-    activities = activities.map(a => a.article_id === item.article_id ? {...a, article_state:item.effective_state, article_manual_state:item.manual_state, article_evidence:item.manual_state?'self_reported':'inferred'} : a);
-    item.activities = activities.filter(a => a.article_id === item.article_id);
+    activities = activities.map((a) =>
+      a.article_id === item.article_id
+        ? {
+            ...a,
+            article_state: item.effective_state,
+            article_manual_state: item.manual_state,
+            article_evidence: item.manual_state ? 'self_reported' : 'inferred',
+          }
+        : a
+    );
+    item.activities = activities.filter((a) => a.article_id === item.article_id);
     body = item;
-  }
-  else if (path.match(/^\/me\/articles\/[^/]+\/history$/)) { records = records.filter(item => !path.includes(item.article_id)); activities = activities.filter(item => !path.includes(item.article_id)); body = { deleted: true, recording_epoch: 1 }; }
-  else if (path.startsWith('/me/articles/')) { body = records.find(item => path.endsWith(item.article_id)); if (!body) { status = 404; body = { error: { code: 'article_not_found' } }; } }
-  else if (path === '/me/achievements') body = { items: [...earned.map(item => ({ ...item, earned: records.length > 0, progress: records.length ? 1 : 0 })),...goals] };
+  } else if (path.match(/^\/me\/articles\/[^/]+\/history$/)) {
+    records = records.filter((item) => !path.includes(item.article_id));
+    activities = activities.filter((item) => !path.includes(item.article_id));
+    body = { deleted: true, recording_epoch: 1 };
+  } else if (path.startsWith('/me/articles/')) {
+    body = records.find((item) => path.endsWith(item.article_id));
+    if (!body) {
+      status = 404;
+      body = { error: { code: 'article_not_found' } };
+    }
+  } else if (path === '/me/achievements')
+    body = {
+      items: [
+        ...earned.map((item) => ({
+          ...item,
+          earned: records.length > 0,
+          progress: records.length ? 1 : 0,
+        })),
+        ...goals,
+      ],
+    };
   else if (path === '/me/identities') body = { items: identities };
-  else if (path.startsWith('/me/identities/') && method === 'DELETE') { assert.ok(identities.length > 1); identities = identities.filter(identity => !path.endsWith(identity.provider)); body = { unlinked: true }; }
-  else if (path === '/me/devices') body = { items: devices };
-  else if (path.startsWith('/me/devices/')) { devices[0].revoked = true; body = { revoked: true }; }
-  else if (path.endsWith('/approve')) { assert.equal(request.postDataJSON().user_code, 'MATCH-1234'); body = { approved: true }; }
-  else if (path.startsWith('/device-links/')) body = { link_id: 'link-fixture', display_name: 'Chrome fixture', source: 'chrome_extension', scopes: ['reading:write', 'reading:read', 'profile:read'], expires_at: now, approved: false };
-  else if (path === '/me/history') { records = []; activities = []; body = { deleted: true, recording_epoch: 2 }; }
-  else if (path === '/me/export') body = { export_version: 1, user: { display_name: 'Reader fixture' }, articles: records };
-  else { status = 404; body = { error: { code: 'fixture_route_missing' } }; }
+  else if (path.startsWith('/me/identities/') && method === 'DELETE') {
+    assert.ok(identities.length > 1);
+    identities = identities.filter((identity) => !path.endsWith(identity.provider));
+    body = { unlinked: true };
+  } else if (path === '/me/devices') body = { items: devices };
+  else if (path.startsWith('/me/devices/')) {
+    devices[0].revoked = true;
+    body = { revoked: true };
+  } else if (path.endsWith('/approve')) {
+    assert.equal(request.postDataJSON().user_code, 'MATCH-1234');
+    body = { approved: true };
+  } else if (path.startsWith('/device-links/'))
+    body = {
+      link_id: 'link-fixture',
+      display_name: 'Chrome fixture',
+      source: 'chrome_extension',
+      scopes: ['reading:write', 'reading:read', 'profile:read'],
+      expires_at: now,
+      approved: false,
+    };
+  else if (path === '/me/history') {
+    records = [];
+    activities = [];
+    body = { deleted: true, recording_epoch: 2 };
+  } else if (path === '/me/export')
+    body = { export_version: 1, user: { display_name: 'Reader fixture' }, articles: records };
+  else {
+    status = 404;
+    body = { error: { code: 'fixture_route_missing' } };
+  }
   await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 });
 
 try {
   await mkdir(new URL('../output/', import.meta.url), { recursive: true });
   await page.goto(`${base}/`);
-  await page.screenshot({ path: new URL('../output/redesign-landing-desktop-fixture.png', import.meta.url).pathname.replace(/^\/(\w:)/, '$1'), fullPage: true });
+  await page.screenshot({
+    path: new URL('../output/redesign-landing-desktop-fixture.png', import.meta.url).pathname.replace(
+      /^\/(\w:)/,
+      '$1'
+    ),
+    fullPage: true,
+  });
   await page.goto(`${base}/app`);
   await page.getByRole('heading', { name: '続きは、あなたのページで。' }).waitFor();
-  await page.screenshot({ path: new URL('../output/redesign-login-desktop-fixture.png', import.meta.url).pathname.replace(/^\/(\w:)/, '$1'), fullPage: true });
+  await page.screenshot({
+    path: new URL('../output/redesign-login-desktop-fixture.png', import.meta.url).pathname.replace(
+      /^\/(\w:)/,
+      '$1'
+    ),
+    fullPage: true,
+  });
   assert.ok(await page.getByRole('link', { name: /Google で続ける/ }).getAttribute('href'));
-  for (const logged of [false,true]) {
-    authenticated=logged;
-    const target='/link-device/12345678-1234-4234-8234-123456789abc?source=android';
+  const loginStart = requests.length;
+  for (const logged of [false, true]) {
+    authenticated = logged;
+    const target = '/link-device/12345678-1234-4234-8234-123456789abc?source=android';
     await page.goto(`${base}/login?error=oauth_cancelled&returnTo=${encodeURIComponent(target)}`);
-    await page.getByRole('alert').filter({hasText:'ログインをキャンセルしました'}).waitFor();
-    const retry=await page.getByRole('link',{name:/Google で続ける/}).getAttribute('href');
-    assert.equal(new URL(retry,base).searchParams.get('return_to'),target);
+    await page.getByRole('alert').filter({ hasText: 'ログインをキャンセルしました' }).waitFor();
+    const retry = await page.getByRole('link', { name: /Google で続ける/ }).getAttribute('href');
+    assert.equal(new URL(retry, base).searchParams.get('return_to'), target);
     const resume = page.getByRole('link', { name: '現在のログインで続ける', exact: true });
     if (logged) await resume.waitFor();
     assert.equal(await resume.count(), logged ? 1 : 0);
   }
-  for(const target of ['https://evil.invalid/app','//evil.invalid/app','/app?token=secret','/app#fragment','/application']) {
+  for (const target of [
+    'https://evil.invalid/app',
+    '//evil.invalid/app',
+    '/app?token=secret',
+    '/app#fragment',
+    '/application',
+  ]) {
     await page.goto(`${base}/login?error=oauth_failed&returnTo=${encodeURIComponent(target)}`);
     await page.getByRole('alert').waitFor();
-    assert.equal(new URL(await page.getByRole('link',{name:/Google で続ける/}).getAttribute('href'),base).searchParams.get('return_to'),'/app');
+    await page.getByRole('link', { name: '現在のログインで続ける', exact: true }).waitFor();
+    assert.equal(
+      new URL(
+        await page.getByRole('link', { name: /Google で続ける/ }).getAttribute('href'),
+        base
+      ).searchParams.get('return_to'),
+      '/app'
+    );
   }
+  assert.equal(requests.slice(loginStart).some(item => item.path === '/me/privacy'), false);
   authenticated = true;
   await page.goto(`${base}/app`);
   await page.getByRole('heading', { name: 'Reading journal', exact: true }).waitFor();
@@ -119,23 +393,51 @@ try {
   await page.locator('.daily-column').last().waitFor();
   assert.equal(await page.locator('.stat-rail dd').count(), 4);
   assert.equal(await page.locator('.daily-column').count(), 7);
-  assert.equal(await page.getByRole('link', { name: /曜日の読書時間.*分.*この日に読み始めた記事を見る/ }).count(), 7);
+  assert.equal(
+    await page.getByRole('link', { name: /曜日の読書時間.*分.*この日に読み始めた記事を見る/ }).count(),
+    7
+  );
   assert.equal(await page.getByRole('meter').first().getAttribute('aria-valuenow'), '50');
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.getByRole('button', { name: 'ライトモードに切り替え' }).waitFor();
   await page.emulateMedia({ colorScheme: 'light' });
   await page.getByRole('button', { name: 'ダークモードに切り替え' }).waitFor();
-  await page.screenshot({ path: new URL('../output/redesign-overview-desktop-fixture.png', import.meta.url).pathname.replace(/^\/(\w:)/, '$1'), fullPage: true });
-  assert.equal(await page.locator('body').evaluate(el => el.scrollWidth > window.innerWidth), false);
+  await page.screenshot({
+    path: new URL('../output/redesign-overview-desktop-fixture.png', import.meta.url).pathname.replace(
+      /^\/(\w:)/,
+      '$1'
+    ),
+    fullPage: true,
+  });
+  assert.equal(await page.locator('body').evaluate((el) => el.scrollWidth > window.innerWidth), false);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const firstReading = page.getByRole('link', { name: article.title });
   await firstReading.focus();
-  assert.ok(await firstReading.evaluate(el => document.activeElement === el && parseFloat(getComputedStyle(el).outlineWidth) >= 3), 'keyboard focus remains visible');
-  assert.equal(await page.locator('.reading-row').first().evaluate(el => getComputedStyle(el).transitionDuration), '0s', 'reduced motion disables transitions');
+  assert.ok(
+    await firstReading.evaluate(
+      (el) => document.activeElement === el && parseFloat(getComputedStyle(el).outlineWidth) >= 3
+    ),
+    'keyboard focus remains visible'
+  );
+  assert.equal(
+    await page
+      .locator('.reading-row')
+      .first()
+      .evaluate((el) => getComputedStyle(el).transitionDuration),
+    '0s',
+    'reduced motion disables transitions'
+  );
   await page.getByRole('button', { name: 'ダークモードに切り替え' }).click();
-  await page.screenshot({ path: new URL('../output/redesign-overview-dark-desktop-fixture.png', import.meta.url).pathname.replace(/^\/(\w:)/, '$1'), fullPage: true });
+  await page.screenshot({
+    path: new URL(
+      '../output/redesign-overview-dark-desktop-fixture.png',
+      import.meta.url
+    ).pathname.replace(/^\/(\w:)/, '$1'),
+    fullPage: true,
+  });
   await page.getByRole('button', { name: 'ライトモードに切り替え' }).click();
 
+  await page.getByText(/曜日を選ぶと、その日に読み始めた記事/).waitFor();
   const day = page.locator('.daily-column').first();
   const date = await day.locator('time').getAttribute('datetime');
   await day.click();
@@ -150,55 +452,121 @@ try {
   assert.equal(new URL(page.url()).searchParams.get('query'), '量子');
   await page.locator('.library-row').getByRole('link', { name: article.title }).waitFor();
   assert.equal(await page.locator('.library-row').count(), 1);
+  await page
+    .getByRole('status')
+    .filter({ hasText: /「量子」の検索結果\s*1件/ })
+    .waitFor();
 
   await page.goto(`${base}/app/achievements`);
   await page.getByRole('heading', { name: 'Achievements', exact: true }).waitFor();
-  const readingGoal=page.locator('.achievement').filter({has:page.getByRole('heading',{name:'継続した読書',exact:true})});
-  await readingGoal.getByText('1.5 / 60 分',{exact:true}).waitFor();
-  assert.equal(await readingGoal.locator('progress').getAttribute('value'),'1.5');
-  assert.equal(await readingGoal.locator('progress').getAttribute('max'),'60');
-  assert.equal(await page.getByText('2 / 10 記事',{exact:true}).count(),1);
-  assert.ok(await page.getByText('手動で状態を変えても読書時間や称号の進捗は増えません。',{exact:false}).count());
-  for (const [path, title, name] of [['activity', 'Activity', 'activity'], ['stats', 'Statistics', 'stats'], ['achievements', 'Achievements', 'achievements'], ['settings', 'Your space', 'more'], ['settings/account', 'Account & devices', 'account']]) {
+  const readingGoal = page
+    .locator('.achievement')
+    .filter({ has: page.getByRole('heading', { name: '継続した読書', exact: true }) });
+  await readingGoal.getByText('1.5 / 60 分', { exact: true }).waitFor();
+  assert.equal(await readingGoal.locator('progress').getAttribute('value'), '1.5');
+  assert.equal(await readingGoal.locator('progress').getAttribute('max'), '60');
+  assert.equal(await page.getByText('2 / 10 記事', { exact: true }).count(), 1);
+  assert.ok(
+    await page
+      .getByText('手動で状態を変えても読書時間や称号の進捗は増えません。', { exact: false })
+      .count()
+  );
+  for (const [path, title, name] of [
+    ['activity', 'Activity', 'activity'],
+    ['stats', 'Statistics', 'stats'],
+    ['achievements', 'Achievements', 'achievements'],
+    ['settings', 'Your space', 'more'],
+    ['settings/account', 'Account & devices', 'account'],
+  ]) {
     await page.goto(`${base}/app/${path}`);
     await page.getByRole('heading', { name: title, exact: true }).waitFor();
     await page.waitForLoadState('networkidle');
-    assert.equal(await page.locator('body').evaluate(el => el.scrollWidth > window.innerWidth), false, `${name} desktop has no overflow`);
-    await page.screenshot({ path: new URL(`../output/redesign-${name}-desktop-fixture.png`, import.meta.url).pathname.replace(/^\/(\w:)/, '$1'), fullPage: true });
+    assert.equal(
+      await page.locator('body').evaluate((el) => el.scrollWidth > window.innerWidth),
+      false,
+      `${name} desktop has no overflow`
+    );
+    await page.screenshot({
+      path: new URL(`../output/redesign-${name}-desktop-fixture.png`, import.meta.url).pathname.replace(
+        /^\/(\w:)/,
+        '$1'
+      ),
+      fullPage: true,
+    });
   }
   delayActivities = 1500;
   await page.goto(`${base}/app`);
   await page.locator('.recent-section .skeleton-list').waitFor();
-  await page.screenshot({ path: new URL('../output/redesign-loading-desktop-fixture.png', import.meta.url).pathname.replace(/^\/(\w:)/, '$1'), fullPage: true });
+  await page.screenshot({
+    path: new URL('../output/redesign-loading-desktop-fixture.png', import.meta.url).pathname.replace(
+      /^\/(\w:)/,
+      '$1'
+    ),
+    fullPage: true,
+  });
   await page.getByRole('link', { name: article.title }).waitFor();
   delayActivities = 0;
 
   await page.goto(`${base}/app/library`);
   await page.getByRole('link', { name: article.title }).waitFor();
-  await page.screenshot({ path: new URL('../output/redesign-library-desktop-fixture.png', import.meta.url).pathname.replace(/^\/(\w:)/, '$1'), fullPage: true });
+  await page.screenshot({
+    path: new URL('../output/redesign-library-desktop-fixture.png', import.meta.url).pathname.replace(
+      /^\/(\w:)/,
+      '$1'
+    ),
+    fullPage: true,
+  });
   await page.getByRole('searchbox').fill('量子');
-  const searchResponse = page.waitForResponse(response => response.url().includes('/me/articles?') && response.url().includes('query='));
+  await page.getByRole('combobox', { name: '言語' }).selectOption('jawiki');
+  await page.waitForURL(/wiki=jawiki/);
+  assert.equal(
+    await page.getByRole('searchbox').inputValue(),
+    '量子',
+    'changing a filter keeps the draft query'
+  );
+  await page.getByRole('button', { name: '検索・絞り込みを解除' }).click();
+  await page.waitForURL('**/app/library');
+  assert.equal(await page.getByRole('searchbox').inputValue(), '');
+  await page.getByRole('searchbox').fill('量子');
+  const searchResponse = page.waitForResponse(
+    (response) => response.url().includes('/me/articles?') && response.url().includes('query=')
+  );
   await page.getByRole('button', { name: '検索', exact: true }).click();
   await page.waitForURL(/query=/);
   await searchResponse;
-  assert.ok(requests.some(item => item.path === '/me/articles' && item.query.includes('query=')));
+  assert.ok(requests.some((item) => item.path === '/me/articles' && item.query.includes('query=')));
   await page.getByRole('link', { name: article.title }).click();
+  await page.locator('.history-section .reading-row').waitFor();
+  assert.equal(
+    await page.locator('.history-section a').count(),
+    0,
+    'record details do not link back to themselves'
+  );
+  await page.locator('.history-section').getByText('8分', { exact: true }).waitFor();
   await page.getByRole('radio', { name: '✓ 読了' }).check();
   await page.getByRole('button', { name: '手動設定を保存' }).click();
   await page.getByText('手動設定', { exact: true }).first().waitFor();
   assert.equal(records[0].manual_state, 'completed');
   assert.equal(records[0].active_ms, 480000);
   await page.goto(`${base}/app`);
-  const manualRow = page.locator('.reading-row').filter({has:page.getByRole('link',{name:article.title})});
+  const manualRow = page
+    .locator('.reading-row')
+    .filter({ has: page.getByRole('link', { name: article.title }) });
   await manualRow.locator('.status-chip.completed').waitFor();
-  assert.equal(await manualRow.locator('.manual-state-label').textContent(),'手動設定');
+  assert.equal(await manualRow.locator('.manual-state-label').textContent(), '手動設定');
   assert.ok((await manualRow.locator('.session-state-label').textContent()).includes('途中まで'));
-  await page.getByRole('link',{name:article.title}).click();
+  await page.getByRole('link', { name: article.title }).click();
   await page.getByRole('button', { name: '自動推定に戻す' }).click();
   await page.getByText('自動推定', { exact: true }).first().waitFor();
   assert.equal(records[0].manual_state, null);
-  await page.getByRole('button', { name: 'この記事を履歴から削除' }).click();
+  const deleteButton = page.getByRole('button', { name: 'この記事を履歴から削除' });
+  await deleteButton.focus();
+  await deleteButton.press('Enter');
   await page.getByRole('dialog').getByRole('button', { name: 'キャンセル' }).click();
+  assert.ok(
+    await deleteButton.evaluate((button) => button === document.activeElement),
+    'cancel restores keyboard focus'
+  );
   assert.equal(records.length, 2);
   await page.getByRole('button', { name: 'この記事を履歴から削除' }).click();
   await page.getByRole('dialog').getByRole('button', { name: '削除する', exact: true }).click();
@@ -214,10 +582,16 @@ try {
   await page.getByText('プライバシー設定を保存しました。').waitFor();
   assert.equal(privacy.collection_enabled, false);
   assert.equal(privacy.consent_version, null);
+  assert.deepEqual(
+    mutations.at(-1).body,
+    { publish_total_time: true },
+    'do not overwrite other settings'
+  );
   await page.getByRole('switch', { name: /全端末からのクラウド記録/ }).check();
   await page.getByRole('button', { name: '設定を保存', exact: true }).click();
   await page.getByText('プライバシー設定を保存しました。').waitFor();
   assert.equal(privacy.consent_version, 'privacy-v1');
+  assert.deepEqual(mutations.at(-1).body, { collection_enabled: true, consent_version: 'privacy-v1' });
   assert.equal(privacy.publish_total_time, true);
   assert.equal(privacy.profile_public, false);
   assert.equal(privacy.publish_achievements, false);
@@ -243,9 +617,15 @@ try {
   await page.getByRole('button', { name: '本人確認を始める', exact: true }).click();
   assert.equal(await page.getByLabel('本人確認に使うログイン方法').locator('option').count(), 1);
   await page.getByRole('dialog').getByRole('button', { name: 'キャンセル', exact: true }).click();
-  assert.equal(mutations.filter(item => item.path.includes('/reauthenticate')).length, 0);
+  assert.equal(mutations.filter((item) => item.path.includes('/reauthenticate')).length, 0);
   await page.getByRole('button', { name: '本人確認を始める', exact: true }).click();
-  await page.screenshot({ path: new URL('../output/redesign-reauth-dialog-desktop-fixture.png', import.meta.url).pathname.replace(/^\/(\w:)/, '$1'), fullPage: false });
+  await page.screenshot({
+    path: new URL(
+      '../output/redesign-reauth-dialog-desktop-fixture.png',
+      import.meta.url
+    ).pathname.replace(/^\/(\w:)/, '$1'),
+    fullPage: false,
+  });
   await page.getByRole('dialog').getByRole('button', { name: 'キャンセル', exact: true }).click();
   await page.getByRole('button', { name: '本人確認を始める', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: '選んだ方法で本人確認' }).click();
@@ -254,17 +634,28 @@ try {
   reauthMode = 'success';
   await page.getByRole('button', { name: '本人確認を始める', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: '選んだ方法で本人確認' }).click();
-  await page.getByText('✓ 本人確認が完了しました。操作をもう一度実行してください。', { exact: true }).waitFor();
-  assert.equal(privacy.profile_public, false, 'successful reauth does not automatically repeat settings change');
+  await page
+    .getByText('✓ 本人確認が完了しました。操作をもう一度実行してください。', { exact: true })
+    .waitFor();
+  assert.equal(
+    privacy.profile_public,
+    false,
+    'successful reauth does not automatically repeat settings change'
+  );
   await page.getByRole('switch', { name: /公開プロフィール/ }).check();
   await page.getByRole('button', { name: '設定を保存', exact: true }).click();
   await page.getByText('✓ プライバシー設定を保存しました。', { exact: true }).waitFor();
   assert.equal(privacy.profile_public, true);
   assert.equal(mutations.at(-1).csrf, 'synthetic-csrf-rotated');
 
-  identities = [{ provider: 'google', linked_at: now }, { provider: 'github', linked_at: now }];
+  identities = [
+    { provider: 'google', linked_at: now },
+    { provider: 'github', linked_at: now },
+  ];
   await page.goto(`${base}/app/settings/account`);
-  const googleRow = page.locator('.management-row').filter({ has: page.getByText('Google', { exact: true }) });
+  const googleRow = page
+    .locator('.management-row')
+    .filter({ has: page.getByText('Google', { exact: true }) });
   await googleRow.getByRole('button', { name: '解除', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: '解除する', exact: true }).click();
   await googleRow.getByRole('button', { name: '連携する ↗', exact: true }).waitFor();
@@ -273,19 +664,41 @@ try {
   assert.equal(await page.getByLabel('本人確認に使うログイン方法').inputValue(), 'github');
   assert.equal(await page.getByLabel('本人確認に使うログイン方法').locator('option').count(), 1);
   await page.getByRole('dialog').getByRole('button', { name: '選んだ方法で本人確認' }).click();
-  await page.getByText('✓ 本人確認が完了しました。操作をもう一度実行してください。', { exact: true }).waitFor();
-  assert.equal(mutations.at(-1).path, '/auth/github/reauthenticate', 'unlinking selected provider cannot post to the removed provider');
+  await page
+    .getByText('✓ 本人確認が完了しました。操作をもう一度実行してください。', { exact: true })
+    .waitFor();
+  assert.equal(
+    mutations.at(-1).path,
+    '/auth/github/reauthenticate',
+    'unlinking selected provider cannot post to the removed provider'
+  );
 
   await page.goto(`${base}/link-device/link-fixture`);
   await page.getByRole('heading', { name: 'Chrome fixture' }).waitFor();
-  assert.equal(mutations.filter(item => item.path.endsWith('/approve')).length, 0);
+  assert.equal(mutations.filter((item) => item.path.endsWith('/approve')).length, 0);
   await page.getByLabel('端末に表示された確認コード').fill('MATCH-1234');
   await page.getByRole('button', { name: 'この端末を承認する' }).click();
   await page.getByRole('heading', { name: '端末の連携を承認しました。' }).waitFor();
 
+  const beforeInvalid = requests.length;
+  await page.goto(`${base}/app/activity?from=2026-02-30`);
+  await page.getByRole('alert').filter({ hasText: '日付を確認' }).waitFor();
+  await page.getByRole('link', { name: /記録受付中|記録停止中/ }).waitFor();
+  await page.goto(`${base}/app/activity?from=2026-04-20&to=2026-04-19`);
+  await page.getByRole('alert').filter({ hasText: '開始日以降' }).waitFor();
+  assert.equal(
+    requests.slice(beforeInvalid).some((item) => item.path === '/me/activities'),
+    false
+  );
+  await page.getByLabel('終了日').fill('2026-04-20');
+  await page.locator('.activity-list').waitFor();
+  assert.equal(await page.getByRole('alert').count(), 0);
+
   await page.goto(`${base}/app/stats?timezone=Invalid%2FZone&period=7d`);
   await page.getByRole('heading', { name: '日ごとの読書時間' }).waitFor();
-  assert.ok(requests.some(item => item.path === '/me/stats' && item.query.includes('timezone=Asia%2FTokyo')));
+  assert.ok(
+    requests.some((item) => item.path === '/me/stats' && item.query.includes('timezone=Asia%2FTokyo'))
+  );
   await page.getByLabel('タイムゾーン').selectOption('America/New_York');
   await page.waitForURL(/America%2FNew_York/);
   await page.getByRole('group', { name: 'America/New_York の日別読書時間' }).waitFor();
@@ -298,56 +711,132 @@ try {
   await page.getByRole('radio', { name: '全期間' }).click();
   await page.locator('.stat-rail dt').filter({ hasText: '全期間' }).first().waitFor();
   assert.equal(new URL(page.url()).searchParams.get('period'), 'all');
-  const allTime = new URLSearchParams(requests.findLast(item => item.path === '/me/stats').query);
+  const allTime = new URLSearchParams(requests.findLast((item) => item.path === '/me/stats').query);
   assert.equal(allTime.get('timezone'), 'America/New_York');
   assert.ok(!allTime.has('from') && !allTime.has('to'), 'all-time selection clears both boundaries');
 
   const publicStart = requests.length;
   await page.goto(`${base}/u/public-fixture`);
   await page.getByRole('heading', { name: 'Public fixture' }).waitFor();
-  assert.equal(requests.slice(publicStart).some(item => item.path.startsWith('/me')), false, 'public page requests no private API');
+  assert.equal(
+    requests.slice(publicStart).some((item) => item.path.startsWith('/me')),
+    false,
+    'public page requests no private API'
+  );
   assert.equal(await page.getByRole('link', { name: article2.title }).count(), 0);
 
   failActivities = true;
   await page.goto(`${base}/app`);
   await page.getByRole('alert').waitFor();
   await page.getByRole('heading', { name: 'Last 7 days' }).waitFor();
-  await page.screenshot({ path: new URL('../output/redesign-partial-error-desktop-fixture.png', import.meta.url).pathname.replace(/^\/(\w:)/, '$1'), fullPage: true });
+  await page.screenshot({
+    path: new URL(
+      '../output/redesign-partial-error-desktop-fixture.png',
+      import.meta.url
+    ).pathname.replace(/^\/(\w:)/, '$1'),
+    fullPage: true,
+  });
   failActivities = false;
   await page.getByRole('button', { name: '再試行', exact: true }).click();
   await page.getByRole('link', { name: article2.title }).waitFor();
   await page.setViewportSize({ width: 320, height: 640 });
-  await page.evaluate(() => { document.documentElement.style.fontSize = '32px'; });
-  assert.ok(await page.evaluate(() => {
-    const labels = [...document.querySelectorAll('.column-track strong')].map(el => el.getBoundingClientRect());
-    return document.documentElement.scrollWidth <= window.innerWidth && labels.length === 7 &&
-      labels.every((box, i) => box.right <= window.innerWidth && (!i || box.top >= labels[i - 1].bottom));
-  }), '200% text fits a narrow phone with all seven chart values readable');
-  await page.evaluate(() => { document.documentElement.style.removeProperty('font-size'); });
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '32px';
+  });
+  assert.ok(
+    await page.evaluate(() => {
+      const labels = [...document.querySelectorAll('.column-track strong')].map((el) =>
+        el.getBoundingClientRect()
+      );
+      return (
+        document.documentElement.scrollWidth <= window.innerWidth &&
+        labels.length === 7 &&
+        labels.every(
+          (box, i) => box.right <= window.innerWidth && (!i || box.top >= labels[i - 1].bottom)
+        )
+      );
+    }),
+    '200% text fits a narrow phone with all seven chart values readable'
+  );
+  await page.evaluate(() => {
+    document.documentElement.style.removeProperty('font-size');
+  });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.screenshot({ path: new URL('../output/redesign-overview-phone-fixture.png', import.meta.url).pathname.replace(/^\/(\w:)/, '$1'), fullPage: true });
-  assert.equal(await page.locator('body').evaluate(el => el.scrollWidth > window.innerWidth), false, 'phone overview has no horizontal overflow');
-  assert.ok(await page.locator('.stat-rail').evaluate(el => el.scrollWidth <= el.clientWidth), 'all four metrics fit at once');
-  assert.ok(await page.locator('.reading-main .article-title').evaluate(el =>
-    el.getBoundingClientRect().bottom < document.querySelector('.mobile-nav').getBoundingClientRect().top
-  ), 'first reading is visible above the phone tabs');
+  await page.screenshot({
+    path: new URL('../output/redesign-overview-phone-fixture.png', import.meta.url).pathname.replace(
+      /^\/(\w:)/,
+      '$1'
+    ),
+    fullPage: true,
+  });
+  assert.equal(
+    await page.locator('body').evaluate((el) => el.scrollWidth > window.innerWidth),
+    false,
+    'phone overview has no horizontal overflow'
+  );
+  assert.ok(
+    await page.locator('.stat-rail').evaluate((el) => el.scrollWidth <= el.clientWidth),
+    'all four metrics fit at once'
+  );
+  assert.ok(
+    await page
+      .locator('.reading-main .article-title')
+      .evaluate(
+        (el) =>
+          el.getBoundingClientRect().bottom <
+          document.querySelector('.mobile-nav').getBoundingClientRect().top
+      ),
+    'first reading is visible above the phone tabs'
+  );
   await page.getByRole('button', { name: 'ダークモードに切り替え' }).click();
-  await page.screenshot({ path: new URL('../output/redesign-overview-dark-phone-fixture.png', import.meta.url).pathname.replace(/^\/(\w:)/, '$1'), fullPage: true });
+  await page.screenshot({
+    path: new URL(
+      '../output/redesign-overview-dark-phone-fixture.png',
+      import.meta.url
+    ).pathname.replace(/^\/(\w:)/, '$1'),
+    fullPage: true,
+  });
   await page.getByRole('button', { name: 'ライトモードに切り替え' }).click();
   await page.getByRole('link', { name: 'ライブラリを検索' }).click();
   await page.locator('#library-search:focus').waitFor();
   await page.getByRole('link', { name: article2.title }).waitFor();
-  assert.equal(await page.locator('body').evaluate(el => el.scrollWidth > window.innerWidth), false, 'long library title wraps');
-  await page.screenshot({ path: new URL('../output/redesign-library-phone-fixture.png', import.meta.url).pathname.replace(/^\/(\w:)/, '$1'), fullPage: true });
+  assert.equal(
+    await page.locator('body').evaluate((el) => el.scrollWidth > window.innerWidth),
+    false,
+    'long library title wraps'
+  );
+  await page.screenshot({
+    path: new URL('../output/redesign-library-phone-fixture.png', import.meta.url).pathname.replace(
+      /^\/(\w:)/,
+      '$1'
+    ),
+    fullPage: true,
+  });
   await page.getByRole('link', { name: article2.title }).click();
   await page.getByRole('heading', { name: article2.title }).waitFor();
-  assert.equal(await page.locator('body').evaluate(el => el.scrollWidth > window.innerWidth), false, 'article record has no horizontal overflow');
-  await page.screenshot({ path: new URL('../output/redesign-article-phone-fixture.png', import.meta.url).pathname.replace(/^\/(\w:)/, '$1'), fullPage: true });
+  assert.equal(
+    await page.locator('body').evaluate((el) => el.scrollWidth > window.innerWidth),
+    false,
+    'article record has no horizontal overflow'
+  );
+  await page.screenshot({
+    path: new URL('../output/redesign-article-phone-fixture.png', import.meta.url).pathname.replace(
+      /^\/(\w:)/,
+      '$1'
+    ),
+    fullPage: true,
+  });
 
   await page.goto(`${base}/app/settings/privacy`);
   await page.getByRole('heading', { name: 'Visibility', exact: true }).waitFor();
   await page.waitForLoadState('networkidle');
-  await page.screenshot({ path: new URL('../output/redesign-privacy-phone-fixture.png', import.meta.url).pathname.replace(/^\/(\w:)/, '$1'), fullPage: true });
+  await page.screenshot({
+    path: new URL('../output/redesign-privacy-phone-fixture.png', import.meta.url).pathname.replace(
+      /^\/(\w:)/,
+      '$1'
+    ),
+    fullPage: true,
+  });
   await page.getByRole('button', { name: '履歴をすべて削除', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: '削除する', exact: true }).click();
   await page.waitForURL(/\/app$/);
@@ -355,35 +844,110 @@ try {
   await page.reload();
   await page.getByRole('heading', { name: 'まだ読書記録がありません。' }).waitFor();
   assert.equal(records.length, 0);
-  await page.screenshot({ path: new URL('../output/redesign-empty-light-phone-fixture.png', import.meta.url).pathname.replace(/^\/(\w:)/, '$1'), fullPage: true });
+  await page.screenshot({
+    path: new URL('../output/redesign-empty-light-phone-fixture.png', import.meta.url).pathname.replace(
+      /^\/(\w:)/,
+      '$1'
+    ),
+    fullPage: true,
+  });
   await page.getByRole('button', { name: 'ダークモードに切り替え' }).click();
   assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
-  await page.screenshot({ path: new URL('../output/redesign-empty-dark-phone-fixture.png', import.meta.url).pathname.replace(/^\/(\w:)/, '$1'), fullPage: true });
+  await page.screenshot({
+    path: new URL('../output/redesign-empty-dark-phone-fixture.png', import.meta.url).pathname.replace(
+      /^\/(\w:)/,
+      '$1'
+    ),
+    fullPage: true,
+  });
   await page.getByRole('link', { name: '端末の設定を見る' }).click();
   await page.locator('#devices:focus').waitFor();
+  await page.locator('#devices .management-row').first().waitFor();
   await page.goto(`${base}/app/settings/privacy`);
   await page.getByRole('button', { name: 'アカウントを削除', exact: true }).click();
-  assert.equal(mutations.some(item => item.path === '/me' && item.method === 'DELETE'), false);
+  assert.equal(
+    mutations.some((item) => item.path === '/me' && item.method === 'DELETE'),
+    false
+  );
   await page.getByLabel('削除の確認').fill('DELETE');
   await page.getByRole('dialog').getByRole('button', { name: '削除する', exact: true }).click();
   await page.getByRole('heading', { name: '続きは、あなたのページで。' }).waitFor();
   assert.equal(authenticated, false);
+  await page.waitForLoadState('networkidle');
   authenticated = true;
   await page.goto(`${base}/app`);
   await page.getByRole('heading', { name: 'Reading journal', exact: true }).waitFor();
   await page.locator('.profile-name').filter({ hasText: 'Reader fixture' }).waitFor();
+  // Expire the session on the Library request, after all overview requests have settled.
+  await page.getByRole('heading', { name: 'まだ読書記録がありません。' }).waitFor();
+  await page.waitForLoadState('networkidle');
   authenticated = false;
-  await page.getByRole('navigation', { name: 'モバイルナビゲーション' }).getByRole('link', { name: 'Library' }).click();
+  await page
+    .getByRole('navigation', { name: 'モバイルナビゲーション' })
+    .getByRole('link', { name: 'Library' })
+    .click();
   await page.getByRole('heading', { name: '続きは、あなたのページで。' }).waitFor();
   assert.ok(page.url().includes('/login'));
   assert.deepEqual(problems, [], 'no uncaught browser errors');
   const verified = [
-    'system-appearance', 'daily-chart-activity-filter', 'overview-library-search', 'compact-search-focus', 'empty-device-link',
-    'statistics-period-controls', 'enlarged-text-320px',
-    'auth-required', 'manual-auto-state', 'csrf', 'article-delete-reload', 'privacy-consent-independent-switches', 'json-export', 'last-identity-protection', 'device-revoke-confirmation', 'explicit-device-approval', 'timezone-url-validation', 'public-schema-isolation', 'partial-error-retry', 'desktop-phone-no-overflow', 'all-history-delete-reload', 'dark-mode', 'account-delete-confirmation-logout', 'expired-session-reauthentication', 'recent-auth-403-boundary', 'reauth-dialog-cancel-no-post', 'reauth-provider-cancel', 'reauth-provider-selection-post-csrf', 'reauth-success-no-auto-replay-csrf-rotation', 'keyboard-focus-reduced-motion', 'all-routes-visual-consistency', 'loading-state-network-delay', 'unlink-selected-provider-reauth-fallback',
+    'system-appearance',
+    'daily-chart-activity-filter',
+    'overview-library-search',
+    'compact-search-focus',
+    'empty-device-link',
+    'chart-guidance',
+    'search-match-count',
+    'session-date-no-self-link',
+    'statistics-period-controls',
+    'enlarged-text-320px',
+    'draft-search-filters',
+    'invalid-date-recovery',
+    'privacy-changes-only',
+    'dialog-focus-restored',
+    'auth-required',
+    'manual-auto-state',
+    'csrf',
+    'article-delete-reload',
+    'privacy-consent-independent-switches',
+    'json-export',
+    'last-identity-protection',
+    'device-revoke-confirmation',
+    'explicit-device-approval',
+    'timezone-url-validation',
+    'public-schema-isolation',
+    'partial-error-retry',
+    'desktop-phone-no-overflow',
+    'all-history-delete-reload',
+    'dark-mode',
+    'account-delete-confirmation-logout',
+    'expired-session-reauthentication',
+    'recent-auth-403-boundary',
+    'reauth-dialog-cancel-no-post',
+    'reauth-provider-cancel',
+    'reauth-provider-selection-post-csrf',
+    'reauth-success-no-auto-replay-csrf-rotation',
+    'keyboard-focus-reduced-motion',
+    'all-routes-visual-consistency',
+    'loading-state-network-delay',
+    'unlink-selected-provider-reauth-fallback',
   ];
-  await writeFile(new URL('../output/redesign-browser-smoke.json', import.meta.url), JSON.stringify({
-    result: 'pass', fixture: 'synthetic', verified, apiMutations: mutations.length, browserErrors: problems.length,
-  }, null, 2));
-  console.log(`Dashboard synthetic browser smoke: PASS (${verified.length} workflows, desktop and 390px phone).`);
-} finally { await browser.close(); }
+  await writeFile(
+    new URL('../output/redesign-browser-smoke.json', import.meta.url),
+    JSON.stringify(
+      {
+        result: 'pass',
+        fixture: 'synthetic',
+        verified,
+        apiMutations: mutations.length,
+        browserErrors: problems.length,
+      },
+      null,
+      2
+    )
+  );
+  console.log(
+    `Dashboard synthetic browser smoke: PASS (${verified.length} workflows, desktop and 390px phone).`
+  );
+} finally {
+  await browser.close();
+}

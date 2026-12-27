@@ -1,8 +1,25 @@
 # wikimf Dashboard
 
-React + TypeScript + Vite. See the [dashboard design](../../docs/wikimf-dashboard-ui-design-v0.1.md) and [API contract](../../packages/contracts/api.md).
+React + TypeScript + Vite. The interface uses [Material Design 3](https://m3.material.io/) with the reading concepts from the [dashboard design](../../docs/wikimf-dashboard-ui-design-v0.1.md) and the [API contract](../../packages/contracts/api.md).
 
 The [overview](../../docs/dashboard/overview-desktop.png) groups the current library totals with the last seven days of reading. Choose a day to see sessions started on that date. A session crossing midnight can contribute time to both days. On [small screens](../../docs/dashboard/overview-mobile.png), use the search button to focus the Library search field and More to reach statistics, achievements, and settings. Appearance follows the system until you select a theme.
+
+## Finding the implementation
+
+| Change | Where to start in `src/` |
+| --- | --- |
+| Routes and session | `App.tsx`, `auth.ts` |
+| Navigation and returning to a row | `Shell.tsx`, `usePagePosition.ts`, `navigation.css` |
+| Overview, milestones and reading rows | `Overview.tsx`, `components.tsx`, `journal.css` |
+| Library, activity, statistics and article details | `Records.tsx` |
+| Account, privacy and device pairing | `Settings.tsx` |
+| Light and dark colors, shared controls and page layouts | `styles.css`, `screens.css` |
+| API requests, loading and errors | `api.ts`, `hooks.ts` |
+| Dates, durations and coverage | `format.ts`, `../scripts/format-check.mjs` |
+
+## Local development
+
+Run these commands from `apps/dashboard`.
 
 ```powershell
 npm.cmd install --cache .npm-cache
@@ -16,12 +33,15 @@ No demo records are shown by the app. Personal requests use the HttpOnly cookie 
 
 Routes include `/app`, `/app/library`, `/app/activity`, `/app/stats`, `/app/articles/:id`, `/app/achievements`, account/privacy settings, `/link-device/:id`, and `/u/:userId`. `/home` is the OAuth callback landing alias. Library filters and Activity/Statistics periods are URL state. Public profiles have their own response type and do not fetch private APIs.
 
-With the dev server running and Google Chrome installed:
+## Browser checks
+
+With the dev server running and Google Chrome installed, run both checks.
 
 ```powershell
 npm.cmd test
+node scripts/heavy-user-smoke.mjs
 ```
 
-To run the same checks in Playwright WebKit, install that browser once with `npx.cmd playwright install webkit`, then set `$env:DASHBOARD_BROWSER='webkit'` before running `npm.cmd test`. To test a preview server, set `$env:DASHBOARD_URL='http://127.0.0.1:4173'`.
+To run the main smoke test in Playwright WebKit, install that browser once with `npx.cmd playwright install webkit`, then set `$env:DASHBOARD_BROWSER='webkit'` before running `npm.cmd test`. To test a preview server, set `$env:DASHBOARD_URL='http://127.0.0.1:4173'`. The separate heavy-user test uses Chrome and checks scroll position and keyboard focus after returning to a delayed list.
 
 The browser smoke uses synthetic API fixtures. It checks search, chart navigation, date and timezone filters, keyboard focus, theme selection, 320px at 200% text size, 390px and desktop layouts. It also verifies CSRF propagation, manual/automatic state, deletion and reload, independent privacy settings, JSON download, device approval/revocation, public API separation and errors. Screenshots and its report are written to ignored `output/`. Live OAuth, Android, Chrome Extension and backend security need separate validation.

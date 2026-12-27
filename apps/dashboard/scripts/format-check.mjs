@@ -1,5 +1,16 @@
 import assert from 'node:assert/strict';
-import { dateTime, duration, localDate, periodQuery, readingDate, validTimezone, weekEndingOn, zonedMidnight } from '../src/format.ts';
+import {
+  coveragePercent,
+  isCalendarDate,
+  dateTime,
+  duration,
+  localDate,
+  periodQuery,
+  readingDate,
+  validTimezone,
+  weekEndingOn,
+  zonedMidnight,
+} from '../src/format.ts';
 
 assert.equal(zonedMidnight('2026-10-04', 'Asia/Tokyo'), '2026-10-03T15:00:00.000Z');
 const springStart = Date.parse(zonedMidnight('2026-03-08', 'America/New_York'));
@@ -13,8 +24,26 @@ assert.equal(today.get('from'), '2026-10-03T15:00:00.000Z');
 assert.equal(today.get('to'), '2026-10-04T15:00:00.000Z');
 assert.equal(periodQuery('all', 'UTC').has('from'), false);
 assert.equal(validTimezone('Invalid/Zone', 'Asia/Tokyo'), 'Asia/Tokyo');
-assert.equal(duration(0), '0m');
-assert.equal(duration(1000), '<1m');
+assert.equal(validTimezone('+09:00', 'Asia/Tokyo'), 'Asia/Tokyo');
+assert.ok(isCalendarDate('2024-02-29'));
+for (const date of ['2026-02-30', '2026-02-29', '2026-02-00', '2026-3-1', '0000-01-01', '']) {
+  assert.equal(isCalendarDate(date), false, date);
+}
+for (const [fraction, percent] of [
+  [0, 0],
+  [0.29, 29],
+  [0.799, 79],
+  [0.8, 80],
+  [0.999, 99],
+  [1, 100],
+]) {
+  assert.equal(coveragePercent(fraction), percent);
+}
+assert.equal(duration(0), '0分');
+assert.equal(duration(1000), '1分未満');
+assert.equal(duration(8 * 60000), '8分');
+assert.equal(duration(60 * 60000), '1時間');
+assert.equal(duration(69 * 60000), '1時間9分');
 assert.equal(dateTime(undefined, 'UTC'), '記録なし');
 const newYear = new Date('2026-12-31T15:05:00Z');
 assert.equal(localDate(newYear, 'Asia/Tokyo'), '2027-01-01');
@@ -22,18 +51,23 @@ assert.equal(readingDate('2026-12-31T14:57:00Z', 'Asia/Tokyo', newYear), '昨日
 assert.equal(readingDate('2026-12-31T14:57:00Z', 'UTC', newYear), '今日 14:57');
 assert.match(readingDate('2025-10-03T00:00:00Z', 'Asia/Tokyo', newYear), /2025年/);
 assert.equal(readingDate('unknown', 'Asia/Tokyo', newYear), '日時不明');
-const week = weekEndingOn([
-  { date: '2026-12-25', active_ms: 42000 },
-  { date: '2026-12-31', active_ms: 180000 },
-  { date: '2026-12-26', active_ms: 60500 },
-], '2027-01-01');
-assert.deepEqual(week.map(day => day.active_ms), [60500, 0, 0, 0, 0, 180000, 0]);
+const week = weekEndingOn(
+  [
+    { date: '2026-12-25', active_ms: 42000 },
+    { date: '2026-12-31', active_ms: 180000 },
+    { date: '2026-12-26', active_ms: 60500 },
+  ],
+  '2027-01-01'
+);
+assert.deepEqual(
+  week.map((day) => day.active_ms),
+  [60500, 0, 0, 0, 0, 180000, 0]
+);
 assert.equal(week.at(-1).date, '2027-01-01');
 console.log('Dashboard date/time formatting checks: PASS (JST boundary and 23/25-hour DST days).');
 
-
 const { achievementProgress } = await import('../src/format.ts');
-const hour = ms => achievementProgress({ id: 'reading-hour', progress: ms, target: 3_600_000 });
+const hour = (ms) => achievementProgress({ id: 'reading-hour', progress: ms, target: 3_600_000 });
 assert.equal(hour(0).text, '0 / 60 分');
 assert.equal(hour(1000).text, '<0.1 / 60 分');
 assert.equal(hour(90_000).text, '1.5 / 60 分');
