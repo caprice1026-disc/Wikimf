@@ -1,0 +1,78 @@
+# Standalone stack for the host Nginx. Do not merge with the dev or LAN stack.
+name: wikimf-prod
+services:
+  db:
+    image: postgres:17.12
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: wikimf
+      POSTGRES_PASSWORD: ${WIKIMF_POSTGRES_PASSWORD:?Set a new PostgreSQL admin password}
+      WIKIMF_DB_PASSWORD: ${WIKIMF_DB_PASSWORD:?Set a separate application password}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - type: bind
+        source: ./deploy/init-app.sql
+        target: /docker-entrypoint-initdb.d/10-app.sql
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "pg_isready", "-q", "-h", "127.0.0.1", "-U", "postgres", "-d", "wikimf"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  backend:
+    image: ${WIKIMF_BACKEND_IMAGE:?Specify the tested backend image}
+    restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,noexec,nosuid,nodev
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      ENVIRONMENT: production
+      API_ORIGIN: https://wikimf.yurufuwasystem.dev
+      DASHBOARD_ORIGIN: https://wikimf.yurufuwasystem.dev
+      DATABASE_HOST: db
+      DATABASE_NAME: wikimf
+      DATABASE_USER: wikimf
+      DATABASE_PASSWORD: ${WIKIMF_DB_PASSWORD:?Set a separate application password}
+      SESSION_SECRET: ${WIKIMF_SESSION_SECRET:?Set a random session secret}
+      GOOGLE_CLIENT_ID: ${WIKIMF_GOOGLE_CLIENT_ID:?Set Google client ID}
+      GOOGLE_CLIENT_SECRET: ${WIKIMF_GOOGLE_CLIENT_SECRET:?Set Google client secret}
+      GITHUB_CLIENT_ID: ${WIKIMF_GITHUB_CLIENT_ID:?Set GitHub client ID}
+      GITHUB_CLIENT_SECRET: ${WIKIMF_GITHUB_CLIENT_SECRET:?Set GitHub client secret}
+      FORWARDED_ALLOW_IPS: "${WIKIMF_NET_PREFIX:-172.30.64}.1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    ports:
+      - "127.0.0.1:18080:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    # Validate the public configuration before touching the schema.
+    command:
+      - sh
+      - -ec
+      - |
+        python -c 'import wikimf.main'
+        python -m alembic -c apps/backend/alembic.ini upgrade head
+        exec python -m uvicorn wikimf.main:app --app-dir apps/backend --host 0.0.0.0 --port 8000 --proxy-headers --no-access-log
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).close()"]
+      interval: 10s
+      timeout: 4s
+      start_period: 15s
+      retries: 6
+
+volumes:
+  postgres_data:
+
+# Trust only the host gateway for proxy headers. Choose a free /28.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: "${WIKIMF_NET_PREFIX:-172.30.64}.0/28"
+          gateway: "${WIKIMF_NET_PREFIX:-172.30.64}.1"

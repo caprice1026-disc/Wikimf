@@ -34,6 +34,10 @@ Issue #19〜#27の通常経路を修正しました。同期と統計の読み�
 
 基準は [詳細設計](docs/wikimf-detailed-design-v0.1.md)、[実装計画](docs/wikimf-implementation-plan-v0.1.md)、[Dashboard設計](docs/wikimf-dashboard-ui-design-v0.1.md)。投稿、Neighbours、ゲームはMVP-A後の対象です。
 
+## Web 公開の準備
+
+公開予定の `wikimf.yurufuwasystem.dev` では [本番用の構成と事前検査](docs/releases/production.md) を使います。ホストの Nginx が Dashboard を配信し、`/api/` を Docker 内の FastAPI に転送します。DB はコンテナ間だけで接続します。開発用の `compose.yaml` とテストログインを含む `compose.lan.yaml` は公開に使わないでください。
+
 ## ローカル起動
 
 ルートで実行します。Python 3.13、Node.js、PostgreSQL 17を使用します。Python依存は `requirements.lock`、フロント依存は各 `package-lock.json` で固定しています。
