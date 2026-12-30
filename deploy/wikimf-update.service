@@ -1,0 +1,15 @@
+[Unit]
+Description=Verify owner-approved Wikimf release and migrate to a fresh database
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+UMask=0077
+RuntimeDirectory=wikimf
+RuntimeDirectoryMode=0700
+LoadCredentialEncrypted=yurufuwa-auth-ghcr:/etc/yurufuwa-auth/ghcr.cred
+ExecStart=/usr/bin/python3 -I -B /opt/wikimf/ops/update.py
+TimeoutStartSec=1h
+NoNewPrivileges=yes

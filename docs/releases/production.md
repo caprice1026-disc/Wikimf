@@ -1,6 +1,6 @@
 # Wikimf の Web 公開手順と CI/CD
 
-対象は `https://wikimf.yurufuwasystem.dev`。この文書と設定ファイルを追加した時点ではサーバーは更新されない。公開する版を決めてから「初回の配備」に進む。DNS、OAuth、証明書、秘密情報の設定は手元の検査では変更しない。
+対象は `https://wikimf.yurufuwasystem.dev`。Wikimf の Web 版はタグで承認し、GitHub Actions で検査と配布を行う。更新を有効にしたサーバーが配布物を取得する。初回のサーバー準備、公開経路の切り替えと共通ログインの登録は自動化の対象外。
 
 ## 手元で確認する
 
@@ -15,7 +15,7 @@ python scripts/verify_production.py
 
 Dashboard は `VITE_API_BASE_URL=/api/v1`、`VITE_LAN_TEST_MODE=0` か両方未設定でビルドする。Vite のローカル環境ファイルを混ぜない。検査は一時証明書と仮の認証情報を作り、標準の Compose 設定でホストに割り当てるポートが API のループバックだけであることを確認する。実行時にはポート割り当てを外して閉じたネットワークを使う。Nginx と API がこの検査中だけネットワークを共有し、転送先を 8000 に置き換える。
 
-`PASS: client certificate, SPA, API, GitHub redirect` を確認する。外部の OAuth 画面には進まない。検査用 DB、コンテナ、ネットワーク、証明書は終了時に破棄する。既にビルドしたイメージを `--image` で渡すとその版を検査して保持する。実際のホストでの転送元 IP、Cloudflare、OAuth の本人確認、実機同期は別途確認が必要。
+`PASS: client certificate, SPA, API, OIDC redirect and cancellation` を確認する。外部の認証画面には進まない。検査用 DB、コンテナ、ネットワーク、証明書は終了時に破棄する。既にビルドしたイメージを `--image` で渡すとその版を検査して保持する。実際のホストでの転送元 IP、Cloudflare、共通アカウントの本人確認、実機同期は別途確認が必要。
 
 ## リポジトリと配布方法
 
@@ -25,58 +25,73 @@ Dashboard は `VITE_API_BASE_URL=/api/v1`、`VITE_LAN_TEST_MODE=0` か両方未�
 
 [Validate MVP](../../.github/workflows/ci.yml) は API、共通計測と拡張、Dashboard、Android、LAN を検査する。dashboard ジョブでは通常ビルドに続き、リポジトリ直下で `python3 scripts/verify_production.py` を実行する。PR、main、既存の LAN 用ブランチで実行し、権限は `contents: read` に限定する。本番の認証情報やサーバー上のランナーは使用しない。
 
-### 2. Web 版の配布物を作る
+### 2. タグで Web 版を承認する
 
-[Package Web release](../../.github/workflows/web-release.yml) は本リポジトリに Web 用のタグを新規作成したときに起動する。通常の push、LAN、Android、Chrome のタグでは GHCR に登録しない。サーバーへのデプロイや GitHub Release の作成は行わない。
+**リポジトリ所有者による新しい `web-v<major>.<minor>.<patch>` タグの push が、配布の承認になる。** [Release Web](../../.github/workflows/web-release.yml) は追加の承認操作なしで非公開 GHCR と公開 GitHub Release まで進む。サーバー側の自動更新が有効な場合は、その版の反映も承認することになる。通常の push や別アプリのタグで配布は行わない。
 
-**初回のタグ作成前に** GitHub の Settings → Rules → Rulesets でタグ用のルールを作る。対象は `web-v*`、状態は Active。作成、更新、削除を制限し、配布を担当する管理者だけに例外を付与する。main にも PR と必須チェックの保護を推奨する。ワークフローが検出できるのは[対象の保護の有無](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#github-context)までなので、許可するユーザーと制限の内容も管理画面で確認する。[GitHub のルール設定](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository)
-
-1. main で Validate MVP が成功したコミットを選ぶ。公開候補を作る時点で、その SHA に `web-v0.1.0` 形式のタグを付けて push する。版番号は先頭に余分なゼロを付けない。
-2. Actions はタグの保護と形式、main の履歴にあるコミットか、同じ SHA に対する main の最新 CI が成功したかを確認する。CI の完了待ちで失敗した場合は、成功後に同じ実行を再試行する。
-3. タグが指すコードから Dashboard と linux/amd64 用の API イメージを作り、そのイメージを `scripts/verify_production.py --image` で検査する。検査後に同じイメージを `ghcr.io/caprice1026-disc/wikimf-backend` に Web タグと `sha-<コミットSHA>` の2つの名前で登録する。`packages: write` はタグ用のジョブだけで使う。[GHCR への登録手順](https://docs.github.com/en/actions/tutorials/publish-packages/publish-docker-images)
-4. 成功した実行の Artifacts から `wikimf-web-v0.1.0` などの配布物を取得し、展開先で `sha256sum -c SHA256SUMS` を実行する。`release.txt` に記載されたタグ、コミット SHA、イメージの digest を実行結果と照合する。API は `@sha256:…` 付きの値を使う。Dashboard のアーカイブ、Compose ファイル、deploy 以下の2ファイルも同じ実行のものを使う。Actions の保持期間は30日に設定しているので、配備する版は保管しておく。
-
-### 3. 承認してからサーバー側で取得する
-
-初回は管理者が候補と変更内容を確認し、サーバー上の操作で配備する。GitHub にサーバーの SSH 秘密鍵を置かずに済み、IPv6 で到達するサーバーに CI から接続する必要もない。GHCR の初期設定は非公開なので、非公開を維持するならホストには対象を読める最小権限の認証情報だけを置く。[GHCR の権限と可視性](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)
-
-自動化する段階で GitHub の Settings → Environments に `production` を作り、許可するタグを `web-v*` に限定する。承認者が別にいる場合は必須レビューと自己承認禁止を設定する。単独運用なら管理者の手動反映を維持する。配備を許可するジョブにだけ `environment: production` と `concurrency: {group: wikimf-production, cancel-in-progress: false}` を設定する。サーバーが承認済みの版だけを取得する仕組みを設けるまでは、承認と配備を別操作にする。[環境の設定](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments) ・ [同時実行の制御](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
-
-## 初回の配備（公開を決めた後）
-
-1. `compose.prod.yaml` と `deploy/` の相対パスを維持してサーバーの版別ディレクトリに置く。Dashboard は `/var/www/wikimf/releases/<コミットSHA>/` に展開し、直下に index.html と assets があることを確認する。配布元の SHA とファイルのチェックサムを照合する。開発用・LAN 用の Compose と組み合わせない。
-2. [.env.production.example](../../.env.production.example) を元に、サーバーだけに `/etc/wikimf/production.env` を作る。ディレクトリは root 所有で 700、ファイルは 600 にする。イメージには検査した digest を設定する。管理者用 DB パスワード、アプリ用 DB パスワード、セッション鍵には、それぞれ独立した `openssl rand -hex 32` の結果を使う。ログ、チャット、配布物、Git に貼らない。特殊文字がある値は単一引用符で囲む。シェル変数が env ファイルより優先されるため、同名の変数を残さない。[Compose の変数展開](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/)
-3. Google と GitHub の Web クライアントを登録し、ID と秘密値を上記ファイルに設定する。画面に両方の選択肢があるため公開モードは両方を必須とする。戻り先は次の2つ。
-
-   - `https://wikimf.yurufuwasystem.dev/api/v1/auth/google/callback`
-   - `https://wikimf.yurufuwasystem.dev/api/v1/auth/github/callback`
-
-   プライバシーポリシーの登録先は `https://wikimf.yurufuwasystem.dev/privacy`。トップ、ログイン、Privacy & data から同じ静的文書へ移動できる。一般公開前に、運営者の表記、問い合わせ先、バックアップの保持と削除の運用が実態と一致するか確認する。公開後にログアウトしたブラウザでも本文が読めることを確認する。
-
-4. `127.0.0.1:18080` と `172.30.64.0/28` が空いているか確認する。経路が重なるときは `WIKIMF_NET_PREFIX` に空き範囲の先頭3オクテットを指定する。Docker ゲートウェイと Uvicorn が信頼するアドレスが同時に変わる。転送ヘッダーの信頼先を全員に広げない。[Uvicorn の転送設定](https://uvicorn.dev/settings/)
-
-版別ディレクトリで次を実行する。どの版でも Compose のプロジェクト名を `wikimf-prod` に固定し、同じ DB ボリュームを参照する。通常の `config` は秘密値を展開するため `--quiet` を付ける。
+以下はリリース時だけ行う例。main の先頭に対する Validate MVP の成功を確認し、未使用の版番号を選ぶ。不要な先頭ゼロやプレリリース表記は使用しない。既存タグを移動、削除、強制更新しない。
 
 ```sh
-prod() {
-  sudo docker compose -p wikimf-prod --env-file /etc/wikimf/production.env -f compose.prod.yaml "$@"
-}
-prod config --quiet
-prod pull
-prod run --rm --no-deps -T backend python -c 'import wikimf.main'
-prod up -d --no-build --wait --wait-timeout 150
-prod exec -T backend python -m alembic -c apps/backend/alembic.ini current
-curl -fsS http://127.0.0.1:18080/health
-curl -fsS http://127.0.0.1:18080/api/v1/config
+set -eu
+git fetch origin main --tags
+tag=web-v0.1.0
+git tag -a "$tag" origin/main -m "Wikimf $tag"
+git push origin "refs/tags/$tag"
 ```
 
-DB の初回だけ deploy/init-app.sql が一般ロール wikimf を作る。API はこのロールで DB の表を最新にしてから起動する。現在の末尾は `0004_auth_boundaries`。既存 DB のパスワードは環境変数だけでは変わらない。起動失敗時に既存ボリュームを削除せず、初期化状況とユーザー設定を照合する。
+1. `verify` が元のリポジトリ、作成者、タグの形式を検査し、タグの指すコミットと main の先頭が同じか照合する。main への push で起動した同じ SHA の最新 CI の成功を最大約45分待つ。
+2. `publish` が Dashboard と linux/amd64 用の API イメージをビルドし、その組み合わせを `scripts/verify_production.py --image` で検査する。検査したイメージを `ghcr.io/caprice1026-disc/wikimf-backend` に Web タグで登録する。既存の版を上書きしない。公開リポジトリの [Actions の配布物](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts) にイメージ自体は含めない。
+3. `inspect` が別のランナーで [GHCR](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry) への匿名アクセスが拒否されることを確認する。読み取り権限でイメージを再取得し、テスト済みのイメージ ID とタグの digest を照合する。
+4. `release` が main とタグ、CI の成功を再確認する。GitHub Release に `wikimf-web-v0.1.0.tar.gz` と `.sha256` を添付し、再取得して照合する。同じ実行に `verified-<実行回数>-<アーカイブのSHA256>` という検証用の Artifact を90日間保存する。
 
-### HTTPS と動作確認
+通常 CI は `python -I -B scripts/test_release_web.py` と `python -I -B scripts/test_fetch_release.py` でタグ判定、配布物、サーバー側の受け取り条件を検査する。登録ジョブだけが `packages: write`、Release 作成ジョブだけが `contents: write` を使う。認証にはジョブごとの `GITHUB_TOKEN` を使う。サーバー用のトークンや SSH 鍵を GitHub に登録しない。
 
-Dashboard の `/var/www/wikimf/current` を検査済みの版へのシンボリックリンクにする。[Nginx 設定例](../../deploy/wikimf.nginx.conf) をホストの独立したサイトとして追加する。既存サイトの設定と証明書を上書きしない。証明書の名前・有効期限、既存の Origin Pull CA、Nginx の realip モジュール、[Cloudflare の IP 範囲](https://www.cloudflare.com/ips/)と設定の一致を確認する。送信元は Cloudflare からだけ受け取り、API への転送時に上書きする。個人情報や OAuth コードを残さないようサイト単位のアクセスログとエラーログを無効にしている。監視には HTTP 成否とサービスの health を使う。
+[タグのルールセット](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository) で `web-v*` の作成者を所有者に限定し、移動と削除を禁止することを推奨する。リリース処理自体はルールの有無に依存しない。タグ側のワークフローが実行されるため、main とワークフローを変更できる人も限定する。
 
-`sudo nginx -t` 成功後に reload する。Cloudflare のプロキシ、Full (strict)、[Authenticated Origin Pulls](https://developers.cloudflare.com/ssl/origin-configuration/authenticated-origin-pull/set-up/zone-level/) を確認し、対象ホストの AAAA を正しいサーバー IPv6 に向ける。API や個人画面を強制キャッシュするルールを使わない。クライアント証明書なしで Nginx に直接接続すると 400 になる。通常の公開経路を IPv4 と IPv6 の両方で検査する。
+### 3. 配布物を確認する
+
+GitHub Release と、対応する Release Web の成功を照合する。配布物の確認例は `sha256sum --check wikimf-web-v0.1.0.tar.gz.sha256`。配布元も検証してから展開する。`wikimf-web-v0.1.0/` の直下に、タグ・コミット・イメージの digest を記録した `release.json`、その digest に固定した `compose.prod.yaml`、`.env.production.example`、`deploy/`、ビルド済みの `dashboard/` が入る。
+
+CI の完了待ちで時間切れになった場合は、同じ SHA が main の先頭であることを確認し、タグを作成した本人が再実行する。GHCR 登録後の検査で停止した場合は、登録済みのイメージを上書きしない。検証結果がそろわなければ配備せず、原因を直して新しい版を作る。
+
+## サーバーの準備と初回の配備
+
+初期化、動作確認、更新の有効化は [サーバーの導入手順](../../deploy/README.md) に従う。既存の認証サービスと Wikimf は独立した Compose プロジェクトとして扱う。開発用と LAN 用の Compose 設定は本番用の構成に重ねない。
+
+### 共通ログインの確認
+
+Wikimf が使う Web 用クライアントは1つ。Google・GitHub の登録とアカウント連携は共通認証側で管理する。各事業者のクライアント ID とシークレットは Wikimf に設定しない。
+
+| 設定 | 値 |
+|---|---|
+| 発行元 | `https://auth.yurufuwasystem.dev/realms/yurufuwa` |
+| クライアント ID | `wikimf` |
+| コールバック | `https://wikimf.yurufuwasystem.dev/api/v1/auth/oidc/callback` |
+| 認証方式 | Authorization Code、PKCE S256、`client_secret_basic`、`scope=openid` |
+| プライバシーポリシー | `https://wikimf.yurufuwasystem.dev/privacy` |
+
+利用者のブラウザから共通ログイン画面と登録済みの戻り先に、Wikimf の Backend から発行元の設定・トークン・公開鍵の各エンドポイントに HTTPS で到達できることを確かめる。認証サーバーの稼働と、本物のアカウントで Wikimf に戻ってログインできることは個別に確認する。動作は [OIDC の実装](../../apps/backend/wikimf/oidc.py) と [API 契約](../../packages/contracts/api.md) を参照する。
+
+旧方式で作成済みの利用者がいる場合は切り替え前に移行方針を決める。`0005_oidc_flows` は認証要求を管理するテーブルを追加する。旧 ID と共通アカウントの自動結合は行わない。過去のデータを引き継ぐ場合は双方の本人確認が必要となる。
+
+### ホストに置く設定
+
+[初期化スクリプト](../../deploy/install-updater.sh) は `/etc/wikimf/production.env`（root 所有、0600）がなければ作成し、DB 管理者、アプリ用 DB ユーザー、セッション署名に独立した乱数を設定する。既存のファイルは上書きしない。項目は [本番用の設定例](../../.env.production.example) を参照する。秘密値を Git、CI、ログや配布物に含めない。検査には `docker compose config --quiet` を使い、展開された環境変数を表示しない。配布物では `compose.prod.yaml` の API イメージが digest で固定されるため、ホストの設定ファイルに `WIKIMF_BACKEND_IMAGE` を記入する必要はない。
+
+| 用途 | 保存先と使い方 |
+|---|---|
+| OIDC のシークレット | ホストの `WIKIMF_OIDC_SECRET_FILE` に `/opt/yurufuwa-auth/shared/.secrets/wikimf_secret` を指定する。[Compose の secrets](https://docs.docker.com/compose/how-tos/use-secrets/) で Backend だけに渡し、`OIDC_CLIENT_SECRET_FILE=/run/secrets/wikimf_secret` から読む。 |
+| 非公開イメージの取得 | 既存の暗号化済み `/etc/yurufuwa-auth/ghcr.cred` を [systemd の LoadCredentialEncrypted](https://man7.org/linux/man-pages/man5/systemd.exec.5.html) で更新サービスに渡す。GitHub の読み取りと GHCR の pull に限って使う。 |
+| 更新プログラム | `/opt/wikimf/ops/update.py` と `/opt/wikimf/ops/fetch_release.py` を配布物と分けて管理する。 |
+| 稼働中の版 | `/opt/wikimf/releases/web-vX.Y.Z/` に版ごとに配置する。`/opt/wikimf/current` は現在の版を、`/var/www/wikimf/current` は配信する静的ファイルを指す。 |
+
+初回は `127.0.0.1:18080` と更新プログラムが交互に使うネットワーク `172.30.64.0/28`、`172.30.65.0/28`の競合を確認する。DB はホストにポートを公開しない。[初期化 SQL](../../deploy/init-app.sql) がアプリ用 DB ロールを作り、API 起動時に Alembic がスキーマを更新する。旧版と新版の DB を置けるディスク容量、別保管のバックアップと削除・失効台帳、復旧手順も確認しておく。
+
+## HTTPS と公開経路の確認
+
+公開を決めた時点で [Nginx 設定例](../../deploy/wikimf.nginx.conf) をホストの独立したサイトとして追加する。既存サイトの設定と証明書を上書きしない。証明書の名前・有効期限、既存の Origin Pull CA、Nginx の realip モジュール、[Cloudflare の IP 範囲](https://www.cloudflare.com/ips/)と設定の一致を確認する。認可コードや Cookie をログに残さず、API や個人画面をキャッシュしない。
+
+`sudo nginx -t` の成功後に設定を反映する。Cloudflare のプロキシ、Full (strict)、[Authenticated Origin Pulls](https://developers.cloudflare.com/ssl/origin-configuration/authenticated-origin-pull/set-up/zone-level/) を確認し、対象ホストの AAAA を正しいサーバー IPv6 に向ける。これらを変更する処理はリリースに含まれない。
 
 ```sh
 curl -4fsS https://wikimf.yurufuwasystem.dev/api/v1/config
@@ -84,10 +99,17 @@ curl -6fsS https://wikimf.yurufuwasystem.dev/api/v1/config
 curl -sS -o /dev/null -w '%{http_code}\n' https://wikimf.yurufuwasystem.dev/api/v1/me
 ```
 
-config の dashboard_url が上記 HTTPS 配信元、匿名の me が 401、/app 直リンクが有効であることを確認する。実際に Google と GitHub でログイン、再認証、ログアウトを試す。Chrome 拡張は `WIKIMF_API_ORIGIN` と `WIKIMF_DASHBOARD_ORIGIN` の両方を上記配信元に設定して通常版をビルドする。Android の通常版は `https://wikimf.yurufuwasystem.dev/api/v1` を設定する。端末連携と同期、同意、削除、既存サイトの動作は [ST 計画](ST-plan.md) に沿って確認する。
+`dashboard_url` が上記 HTTPS 配信元、匿名の `/api/v1/me` が 401、`/app` への直リンクが有効であることを確認する。ログアウトしたブラウザで `/privacy` を開く。運営者、問い合わせ先とバックアップ・削除の説明が実態に合っているか確認する。
 
-## 更新と復旧
+[ST 計画](ST-plan.md) に沿って共通ログイン、本人確認、Wikimf からのログアウト、端末連携と同期、同意、削除、既存サイトの動作を確認する。Chrome 拡張は `WIKIMF_API_ORIGIN` と `WIKIMF_DASHBOARD_ORIGIN` に上記配信元を指定して通常版をビルドする。Android の通常版は `https://wikimf.yurufuwasystem.dev/api/v1` を設定する。どちらにも OIDC の秘密値を渡さない。
 
-更新前に書き込みを止め、旧版の digest と静的ファイル、DB のバックアップ、削除・失効の最新台帳を確保する。台帳は DB バックアップとは別の暗号化保管先で維持する。イメージ内の `python scripts/backend_ops.py export-safety --file <保存先>` は UID 10001 で書き込める専用領域をマウントして実行する。コンテナ内の一時領域だけに残さない。機密データを含むためバックアップを Actions の公開成果物にしない。
+## 自動更新と復旧
 
-DB 更新は API 起動時に走る。互換性を確認してから初回と同じ手順で版を切り替える。失敗時は新 API を止め、DB が旧版と互換なら旧 digest と旧 Dashboard に戻す。互換性がない場合は別の空 DB に復元して最新台帳を適用し、削除済みデータが復活しないことを確認する。運用 DB に `down -v` や自動 downgrade を使わない。日次バックアップ、最新台帳の更新、復元試験を運用開始前に確認する。[復旧手順](operations.md)
+[wikimf-update.timer](../../deploy/wikimf-update.timer) を有効にすると、サーバーは起動後または前回の処理終了から約5分後に現在より新しい Web 版を確認する。GitHub からの SSH 接続やサーバー上の Actions ランナーは使わない。
+
+1. [取得プログラム](../../deploy/fetch_release.py) が所有者とリポジトリ、正式版のタグと main の先頭、CI と Release Web の成功、実行者、Release 作成者、検証用 Artifact を照合する。アーカイブとチェックサムを検査し、許可したファイルだけを展開する。API イメージは `release.json` と Compose が指す同じ digest で取得する。
+2. [更新プログラム](../../deploy/update.py) はホストに設置した Compose、初期化 SQL、Nginx 設定と配布物を比較する。イメージの digest 以外に差があれば停止する。変更する場合はホスト側でもレビューし、[導入手順](../../deploy/README.md) に従って管理用ファイルを更新する。
+3. `/var/www/wikimf/maintenance` がある間は Nginx が `/api/` に 503 を返す。新しい Compose プロジェクトの DB を起動し、旧版があれば旧 API を停止する。旧 DB を保持したまま `pg_dump` の出力を直接 `pg_restore` に渡し、新しい DB にデータを移す。
+4. 新しい版でマイグレーションと Alembic の検査を行う。新 API の `/health` と `/api/v1/config` が成功したら、配信先のリンクを切り替えてメンテナンスを解除する。切り替え中に失敗した場合は旧 DB と旧 API・画面に戻す。復帰に失敗した場合はメンテナンスを維持し、原因を調査する。
+
+通常の更新で保持する旧 DB は長期バックアップを兼ねない。書き込みを再開した後の復旧では古い DB に戻すだけで削除済みの記録や認証情報が復活し得る。DB バックアップと、削除・失効を反映した最新の台帳を別の暗号化保管先で管理する。復旧は [バックアップと復元の手順](operations.md) に従う。運用 DB で `down -v` や自動 downgrade を行わない。

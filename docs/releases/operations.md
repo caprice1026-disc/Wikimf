@@ -1,22 +1,22 @@
 # 閉じたMVP-Aの起動・復旧・配布
 
-2026-10-04。対象は0.1.0、schema 1、reading-v1、prose-v1。一般公開の設定と実環境の受入は [ST計画](ST-plan.md) で行う。
+この文書は閉じた MVP-A の確認と復旧を扱う。現在の Web 版の配布、共通ログインと自動更新は [本番手順](production.md) と [サーバーへの導入](../../deploy/README.md)、実環境での確認は [ST 計画](ST-plan.md) に従う。
 
 ## 配備と秘密情報
 
 Python 3.13 / PostgreSQL 17.6、Node 24（ローカルは22.14でも確認）、Android JDK17 / Gradle8.9 / SDK35を使用する。APIとDashboardは同じHTTPS originの `/api/v1` とSPAとして配備する。Web CookieはSameSite=Laxなので、別originでも同じsite配下に置く。両方をHTTPSにし、`DASHBOARD_ORIGIN` をCORS許可元へ正確に設定する。Dashboardの直リンクは `index.html` へfallbackし、APIエラーをSPAへ転送しない。
 
-`.env.example` をもとに運用者が `ENVIRONMENT=production`、`API_ORIGIN`、`DASHBOARD_ORIGIN`、独立した十分長い `SESSION_SECRET`、DBパスワード、Google/GitHub client ID/secretを用意する。値はGit・Issue・配布物へ含めない。provider callbackは `/api/v1/auth/{provider}/callback`。DashboardのAPIは同originなら既定 `/api/v1`、別originならbuild時の `VITE_API_BASE_URL` で指定する。拡張は `WIKIMF_API_ORIGIN` と `WIKIMF_DASHBOARD_ORIGIN` を指定して再buildする。AndroidのAccountでHTTPS API URLを設定する。
+開発用には `.env.example`、本番用には [.env.production.example](../../.env.production.example) を参照する。本番では独立したセッション署名鍵と DB 資格情報を使い、Wikimf 専用シークレットは `WIKIMF_OIDC_SECRET_FILE` に指定したファイルから Backend に渡す。戻り先は `https://wikimf.yurufuwasystem.dev/api/v1/auth/oidc/callback`。Google と GitHub のクライアントは共通認証側で管理する。秘密値を Git、Issue、配布物に含めない。拡張には `WIKIMF_API_ORIGIN` と `WIKIMF_DASHBOARD_ORIGIN`、Android には HTTPS の API URL を設定する。
 
-Composeは生の `POSTGRES_PASSWORD` をDBとBackendの個別接続項目へ渡し、BackendとAlembicはSQLAlchemy `URL.create` で接続する。`@` や文字どおりの `%40` を手でエンコードしない。`DATABASE_HOST` がある場合は `DATABASE_USER/PASSWORD/PORT/NAME` が `DATABASE_URL` より優先する。直接起動時の `DATABASE_URL` は従来どおりURIとして正しくpercent-encodeする。特殊文字や `$` を含むComposeのenv値は `.env` の単一引用符を使って意図しない展開を防ぐ。
+開発用の `compose.yaml` は生の `POSTGRES_PASSWORD` をDBとBackendの個別接続項目へ渡し、BackendとAlembicはSQLAlchemy `URL.create` で接続する。`@` や文字どおりの `%40` を手でエンコードしない。`DATABASE_HOST` がある場合は `DATABASE_USER/PASSWORD/PORT/NAME` が `DATABASE_URL` より優先する。直接起動時の `DATABASE_URL` は従来どおりURIとして正しくpercent-encodeする。特殊文字や `$` を含むComposeのenv値は `.env` の単一引用符を使って意図しない展開を防ぐ。
 
 既存volumeで `POSTGRES_PASSWORD` を変更しても既存のDBロールのパスワードは変わらない。既存データをbackupし、管理接続でDBロールの資格情報を更新したうえでBackend設定を揃える。認証を直すためにvolumeを削除しない。`python scripts/verify_compose_passwords.py` は隔離projectで英数字・`@`・`%40` のmigration/healthと同じvolumeの再起動を検証し、終了時にはコンテナだけを停止して検証volumeを保持する。
 
-TLS proxyでHTTPS、HSTS、集約rate limit、最大request bodyを設定する。個人API・公開プロフィール・認証応答はcacheしない。proxy/access logへquery、本文、Cookie、Authorizationを残さない。現行APIのrate limitはprocess単位なので、複数workerの上限はproxy側で揃える。コンテナDBのポートはloopbackに限定している。
+TLS proxyでHTTPS、HSTS、集約rate limit、最大request bodyを設定する。個人API・公開プロフィール・認証応答はcacheしない。proxy/access logへquery、本文、Cookie、Authorizationを残さない。現行APIのrate limitはprocess単位なので、複数workerの上限はproxy側で揃える。開発用 DB のポートは loopback に限定し、本番用 DB はホストにポートを公開しない。
 
 まず保持データのbackupを取り、依存をlockファイルから導入して `alembic upgrade head` を実行する。`GET /health` のschema/policyとmigration head、Dashboard、端末連携、観測ACK、非公開APIの認証を確認してから利用を開始する。migrationのdowngradeは空の隔離DBでのみ確認済み。保持データのある本番DBをdowngradeする手順にはせず、旧版への復帰はbackupと安全台帳で行う。
 
-`0004_auth_boundaries` では5分有効の連携待ち要求を破棄し、確認コードをsalt付きhash保存へ変更する。更新中の端末連携は最初からやり直す。既存sessionは読み取りを継続できるが、重要操作には既存providerで本人確認を行う。連携済み端末や読書履歴は移行で削除しない。APIとDashboardを同時に更新し、期限切れの403から本人確認へ進めることを確認する。
+`0004_auth_boundaries` は更新途中の連携待ち要求を破棄する。`0005_oidc_flows` は共通ログイン要求を一度だけ処理するためのテーブルを追加する。旧ログインと共通アカウントの自動結合は行わない。既存の端末情報と履歴を保持し、引き継ぎが必要な利用者は双方の本人確認を伴う移行方法を切り替え前に用意する。API と Dashboard を同時に更新し、共通ログインと期限切れ時の本人確認を確認する。
 
 ## 保持と停止
 
@@ -58,7 +58,7 @@ M10時点の閉じた検証用セットはAndroidのdebug APK、Chromeのunpacke
 
 Androidの実機STは、エミュレーターで機能を確認した後にST専用署名のrelease APKへ進む。実機1台の縦断・固有挙動を確認し、3〜7日普段使いする。debug APKの成功だけをrelease版の受入にせず、正式公開用鍵とST鍵を分離する。具体的な6段階と判定は [ST計画](ST-plan.md)、ビルドとインストールは [実機ST手順](android-device-ST.md) に従う。
 
-検証済みsourceをcommitしてから三つをbuildし、`python scripts/package_release.py` で `dist/0.1.0-<commit>/` にまとめる。manifestにはversion/schema/policy/extractor/source SHAと各artifactのSHA256を保存する。ZIP/APKはGitへ混ぜず、ソースと再現手順をmainで管理する。更新時はAPI契約・migration・policyの互換性を確認し、schema/policy変更を無言で過去記録へ適用しない。
+閉じた検証用には検証済みsourceをcommitしてから三つをbuildし、`python scripts/package_release.py` で `dist/0.1.0-<commit>/` にまとめる。manifestにはversion/schema/policy/extractor/source SHAと各artifactのSHA256を保存する。ZIP/APKはGitへ混ぜず、ソースと再現手順をmainで管理する。更新時はAPI契約・migration・policyの互換性を確認し、schema/policy変更を無言で過去記録へ適用しない。 Web 本番版は [タグによる配布](production.md) を使う。
 
 ## 実Wikipediaの記事情報を使うローカル検証
 

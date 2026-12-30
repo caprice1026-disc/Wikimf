@@ -1,0 +1,10 @@
+[Unit]
+Description=Check for approved Wikimf Web releases
+
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=5min
+Unit=wikimf-update.service
+
+[Install]
+WantedBy=timers.target

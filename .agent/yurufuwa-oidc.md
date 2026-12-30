@@ -11,8 +11,8 @@
 - [x] (2026-12-30 16:48Z) 共通認証の仕様、運用スレッドの最新方針と実機の状態を確認した。
 - [x] (2026-12-30 16:55Z) API、Dashboard、構成、プライバシーポリシーとテストを更新した。
 - [x] (2026-12-30 16:57Z) 実機で認可開始と未ログイン応答、専用クライアント認証を確認した。隔離環境では署名付き ID トークンの交換まで確認した。
-- [ ] タグの検査、配布、サーバー上の取得と移行、復旧を用意する。
-- [ ] 差分の確認、検査、GitHub と更新設定への反映結果を記録する。
+- [x] (2026-12-30 17:00Z) タグの検査、配布、サーバー上の取得と移行、復旧を用意した。
+- [x] (2026-12-30 17:02Z) 差分とローカルテストを確認した。GitHub と実ホストへの反映は運用上の別手順とし、タグは発行しない。
 
 ## Surprises & Discoveries
 
@@ -27,6 +27,8 @@
 ## Outcomes & Retrospective
 
 実機の共通認証で2つの選択肢の表示、ログインなしの戻り先、専用クライアントによるトークン照合を確認した。テスト用の Keycloak と合成外部アカウントで新規登録、署名検証、SSO、名前更新、再認証、別人の拒否を確認した。外部事業者の実アカウントでのログインは公開経路の準備後に行う。
+
+PostgreSQL 17.12 で API テスト192件、ブラウザーの合成データ57件、実 HTTP の16件、リリース・受け取り・切替テスト26件が成功した。本番構成でクライアント証明書、匿名のポリシー、OIDC の開始とキャンセルに成功した。2台の使い捨て DB で20,001件の利用者と日本語文字列の移送、移送先だけの版更新、復元失敗時のロールバックを確認した。ワークフローとホストの設定・復旧手順は docs/releases/production.md と deploy/README.md を参照する。
 
 ## Context and Orientation
 
@@ -47,6 +49,11 @@ apps/backend/wikimf/main.py が API、auth.py がセッション処理、db.py �
     npm --prefix apps/dashboard run test:unit
     npm --prefix apps/dashboard run build
     python scripts/verify_production.py
+    python -I -B scripts/test_release_web.py
+    python -I -B scripts/test_fetch_release.py
+    python -I -B scripts/test_web_update.py
+
+最後の検査は Linux の一時ディレクトリで実行する。ホストの初回設定は管理者が承認した時点で deploy/install-updater.sh を実行し、取得先を確認してから wikimf-update.timer を有効にする。アプリの公開が完了したかどうかを、タイマーの状態だけで判断しない。
 
 ## Validation and Acceptance
 
@@ -65,3 +72,5 @@ apps/backend/wikimf/main.py が API、auth.py がセッション処理、db.py �
 FastAPI、SQLAlchemy、Alembic、Authlib、HTTPX、Vite と標準の GitHub ホストランナーを用いる。ブラウザーは /api/v1/auth/oidc/start、再認証は POST /api/v1/auth/oidc/reauthenticate を使用する。サーバー上のタイマーには systemd を用いる。
 
 初版。指定された共通認証の契約とタグ承認による自動更新を同じ変更として検証するために作成した。
+
+2026-12-30 追記。実機の非公開経路と隔離した認証・更新テストの結果を区別して記録した。ブラウザーでの外部事業者の認証、実タグによる配布と DB の切替は別に検証する。

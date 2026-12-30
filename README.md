@@ -6,7 +6,7 @@ Wikipedia の読書記録を、自分の非公開履歴・統計へまとめる�
 
 LAN検証用の [0.1.5 prerelease](https://github.com/caprice1026-disc/Wikimf/releases/tag/v0.1.5-lan.1) は、Androidの破棄確認/同意案内、Chromeの同期/期限注意、Dashboardの単位と一覧復帰を改善します。[導入・更新・検証範囲](docs/releases/ui-feedback-0.1.5.md)を確認し、既存の履歴・未送信・署名・拡張IDを保持して更新してください。ソース公開と稼働LANサービス/DBの配備は別で、このRelease作業では実サービスを更新しません。
 
-M0〜M10の機能を実装し、PostgreSQL・実Chrome・Android15エミュレータで閉じた検証を完了しました。一般公開前に必要な実OAuth、HTTPS配備、物理実機、正式配布用の鍵・署名と継続利用の確認は [ST計画](docs/releases/ST-plan.md) と [Issue #13](https://github.com/caprice1026-disc/Wikimf/issues/13) に残しています。
+M0〜M10の機能を実装し、PostgreSQL・実Chrome・Android15エミュレータで閉じた検証を完了しました。一般公開前に必要な共通アカウントでの実ログイン、HTTPS配備、物理実機、正式配布用の鍵・署名と継続利用の確認は [ST計画](docs/releases/ST-plan.md) と [Issue #13](https://github.com/caprice1026-disc/Wikimf/issues/13) に残しています。
 
 Androidは「エミュレーターで機能確認 → ST専用鍵で署名したrelease APK → 自分の実機1台へインストール → 実Wikipedia/Backendで縦断確認 → 実機固有の挙動 → 3〜7日の普段使い」の順で進めます。実機では画面OFF/復帰、回線切替と未送信の再同期、外部ブラウザ連携、Keystore、日本語IMEを重点的に確認します。HTTPS接続先は未準備のため、用意後にAccountで設定します。[ST署名・実機への移行手順](docs/releases/android-device-ST.md) にビルドと確認項目をまとめています。
 
@@ -32,11 +32,13 @@ Issue #19〜#27の通常経路を修正しました。同期と統計の読み�
 | `packages/contracts` | API契約とPydanticから生成するJSON Schema |
 | `.agent/m0-m10.md` | 実行計画と判断記録 |
 
-基準は [詳細設計](docs/wikimf-detailed-design-v0.1.md)、[実装計画](docs/wikimf-implementation-plan-v0.1.md)、[Dashboard設計](docs/wikimf-dashboard-ui-design-v0.1.md)。投稿、Neighbours、ゲームはMVP-A後の対象です。
+初期の設計資料は [詳細設計](docs/wikimf-detailed-design-v0.1.md)、[実装計画](docs/wikimf-implementation-plan-v0.1.md)、[Dashboard設計](docs/wikimf-dashboard-ui-design-v0.1.md)。現在の認証と API は [API 契約](packages/contracts/api.md) と [本番構成](docs/releases/production.md) を参照してください。投稿、Neighbours、ゲームはMVP-A後の対象です。
 
 ## Web 公開の準備
 
 公開予定の `wikimf.yurufuwasystem.dev` では [本番用の構成と事前検査](docs/releases/production.md) を使います。ホストの Nginx が Dashboard を配信し、`/api/` を Docker 内の FastAPI に転送します。DB はコンテナ間だけで接続します。開発用の `compose.yaml` とテストログインを含む `compose.lan.yaml` は公開に使わないでください。
+
+Web 版の配布は、リポジトリ所有者が `main` の先頭に `web-v0.1.0` 形式の新しいタグを付け、GitHub に push した時点で承認されます。CI が成功すると、GitHub Actions が検査した API イメージを非公開の GHCR に登録し、Dashboard と配備設定を GitHub Release に添付します。[サーバー側の自動更新](deploy/README.md) が有効な環境では、そのタグが更新の承認にもなります。DNS の公開、証明書、共通アカウントの設定は別に行います。
 
 ## ローカル起動
 
@@ -67,15 +69,19 @@ powershell -ExecutionPolicy Bypass -File apps/android/build.ps1
 
 Dashboardは `http://localhost:5173`。拡張は `chrome://extensions` の開発者モードで `apps/extension/dist` を読み込みます。AndroidにはJDK17/SDK35を使用します。詳しいインストール・更新・APKの場所は [Android手順](apps/android/README.md)、[拡張手順](apps/extension/README.md) を参照してください。
 
+通常のローカル起動には本番の認証情報を使いません。シークレット未設定時は共通ログインを開始できません。手元での画面検証には [Dashboard のテスト](apps/dashboard/README.md)、閉じた LAN での実機検証には [LAN 専用の手順](docs/releases/android-lan-verification.md) を使います。
+
 ## 認証と記録の管理
 
-Google/GitHubのOAuth登録、client ID/secret、接続先は運用者が設定します。callbackは `/api/v1/auth/google/callback` と `/api/v1/auth/github/callback`。provider secretはBackendだけに置きます。同じメールアドレスによる自動統合は行わず、別のログイン方法はログイン済みの設定から追加します。
+Web で「YurufuwaSystem」の共通アカウントにログインします。初回は共通ユーザー ID を作成し、表示名は任意で設定します。Google・GitHub との連携や表示名の変更は、Dashboard の Account から開く[共通アカウントの設定](https://auth.yurufuwasystem.dev/realms/yurufuwa/account/)で行います。Wikimf に表示する `名前 (@ユーザーID)` または `@ユーザーID` は次回ログイン時に更新します。プロフィールを公開すると、共通 ID から別のサービスでの活動と結び付く可能性があります。
 
-Android/拡張は外部ブラウザで端末名・確認コードを承認し、一回限りのgrantから専用tokenを取得します。確認コードは元の端末にだけ表示し、Web画面で入力します。Backendにはsalt付きhashを保存します。端末tokenで管理操作はできません。
+Wikimf の Backend は OpenID Connect（OIDC）で共通認証に接続します。戻り先は `https://wikimf.yurufuwasystem.dev/api/v1/auth/oidc/callback` です。Google・GitHub のクライアント ID やシークレットは共通認証側で管理します。Wikimf のログアウトやアカウント削除は Wikimf 内だけに作用し、共通アカウントと他サービスのセッションは残ります。
 
-アカウント・全履歴の削除、ログイン方法の追加/解除、公開する情報の拡張には、Web sessionとCSRFに加えて10分以内の本人確認が必要です。期限が過ぎたら設定画面で既存のGoogle/GitHubアカウントを選び、確認後に操作をもう一度実行します。別のアカウントを選んだ場合は操作を継続しません。公開停止と収集停止は本人確認の期限に関係なく実行できます。providerにログイン済みの場合、パスワードやMFAの再入力はproviderの判断によります。
+Android と Chrome 拡張は、外部ブラウザで共通ログインを済ませ、元の端末にだけ表示された確認コードと端末名を確認して連携します。承認は一度だけ端末用トークンと交換できます。アカウント管理には Web での操作が必要です。
 
-DB migration `0004_auth_boundaries` は連携待ちの要求を失効させ、既存Web sessionの重要操作に本人確認を要求します。連携済み端末と読書履歴は保持されます。更新前にbackupを取り、連携途中の端末は更新後にコードを再発行してください。
+Wikimf アカウントや履歴全体の削除、プロフィールや統計の公開範囲を広げる操作には、共通アカウントでの本人確認から10分以内の Web セッションと CSRF トークンが必要です。期限が切れたら同じ共通アカウントで本人確認を行い、操作を再度選びます。公開停止と収集停止はこの期限に関係なく行えます。
+
+DB の変更 `0005_oidc_flows` は、ログイン要求を一度だけ受け付けるためのテーブルを追加します。旧版で Google・GitHub に直接ログインしたときの履歴や端末情報は残りますが、新しい共通アカウントには自動で引き継がれません。既存データを移す場合は、切り替え前に旧アカウントと共通アカウントの両方で本人を確認できる移行方法を用意してください。
 
 AndroidのAPI接続先を変更すると端末連携とクラウド同意を解除します。再連携後に同意してください。旧Outboxは旧owner/deviceのまま保持し、新しい連携へ付け替えません。
 

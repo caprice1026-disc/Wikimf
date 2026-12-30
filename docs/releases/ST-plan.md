@@ -2,7 +2,7 @@
 
 2026-10-11追記: [#19〜#27の検証](issue-fixes-19-27.md) 後に見つかった収集control順序、接続pool、停止設定の回帰は [追加修正記録](control-order-regressions.md) をPhase 1の前提に加える。旧 `87ad275` 署名APKはこれらの修正を含まないため、Phase 2では同じST鍵を用い、検証済みsourceと新APK hashを照合する。
 
-更新日: 2026-10-04。実装済み機能の残るシステムテスト（ST）を実環境へ移すための手順。ケースごとの現在地は[受入台帳](acceptance-matrix.md)、仕様の基準は[ADR](../adr/0001-mvp-contract.md)と[実装計画M10](../wikimf-implementation-plan-v0.1.md)。残件は[追跡Issue #13](https://github.com/caprice1026-disc/Wikimf/issues/13)で管理する。Androidはエミュレーターの機能確認後にST用署名済みrelease APKを作成し、ユーザー自身の実機1台で縦断確認と3〜7日の自己利用を行う方針へ変更した。実OAuth、HTTPS配備、物理端末の操作は必要な環境が揃ってから実施し、エミュレーター合格を実機合格に置き換えない。
+共通認証とタグ配布の導入に合わせて更新。実装済み機能の残るシステムテスト（ST）を実環境へ移すための手順。ケースごとの現在地は[受入台帳](acceptance-matrix.md)、仕様の基準は[ADR](../adr/0001-mvp-contract.md)と[実装計画M10](../wikimf-implementation-plan-v0.1.md)。残件は[追跡Issue #13](https://github.com/caprice1026-disc/Wikimf/issues/13)で管理する。Androidはエミュレーターの機能確認後にST用署名済みrelease APKを作成し、ユーザー自身の実機1台で縦断確認と3〜7日の自己利用を行う方針へ変更した。共通アカウントでの実ログイン、HTTPS配備、物理端末の操作は必要な環境が揃ってから実施し、エミュレーター合格を実機合格に置き換えない。
 
 ## Androidの6段階の進め方
 
@@ -11,7 +11,7 @@
 | Phase 1 | API35エミュレーター＋実Backend/PG＋Dashboard。検索、日英記事、計測、永続化、同意/削除、復帰、offline同期を既存証跡と追加実測で確認する | 機能不具合を修正し、追加ケースと影響範囲の回帰が成功。合成provider/metadataと外部環境待ちは明記する |
 | Phase 2 | ST専用鍵でrelease APKを署名し、署名・manifest・asset・起動を検査する | インストール可能なAPK、source SHA/hash/証明書digest、再ビルド手順が揃う。debuggable・WebView debugging・cleartext例外を有効にしない |
 | Phase 3 | ユーザー自身のAndroid 1台へAPKをsideloadする | OS/WebView/端末とAPKを記録し、起動・設定・Wikipedia表示を確認する |
-| Phase 4 | 実Wikipedia→tracker→実Backend→PostgreSQL→Dashboardを通す | 所有者と記事ID、正の読書時間/coverage、ACK、画面の値を照合する。実HTTPSとGoogle/GitHubの外部ブラウザ連携を含む |
+| Phase 4 | 実Wikipedia→tracker→実Backend→PostgreSQL→Dashboardを通す | 所有者と記事ID、正の読書時間/coverage、ACK、画面の値を照合する。HTTPS と外部ブラウザでの共通ログイン・端末連携を含む |
 | Phase 5 | 実機で差の出やすいWebView・ライフサイクル・回線・Keystore・操作感を確認する | 下記の重点項目を通し、背景での誤計測や同期停止、認証情報喪失がない |
 | Phase 6 | 3〜7日、普通にWikipediaを読む | 実際の期間・記事数・不具合・修正後確認を記録し、日常利用で表示と計測が自然かを判断する |
 
@@ -19,7 +19,7 @@
 
 回線確認はWi-Fi→モバイル、Wi-Fi OFF、機内モード、数分のoffline読書からの復帰を含める。保存queue→ネットワーク復帰→WorkManager→API ACK→Dashboardを一続きで照合する。端末の「強制停止」中はOSがバックグラウンド処理を止めるため、通常のprocess killと区別し、手動起動後に復旧することを確認する。
 
-端末連携はAndroid→外部Chrome等→Google/GitHub→確認コード→Android→exchange→記録開始の順で行う。release APKのKeystoreはアプリ終了、再起動、端末再起動を越えて認証情報を読めることを確認する。日本語IMEとkeyboard表示時の配置、スクロール、回転、フォントサイズも実機で見る。
+端末連携はAndroid→外部Chrome等→共通ログイン→確認コード→Android→exchange→記録開始の順で行う。release APKのKeystoreはアプリ終了、再起動、端末再起動を越えて認証情報を読めることを確認する。日本語IMEとkeyboard表示時の配置、スクロール、回転、フォントサイズも実機で見る。
 
 3〜7日の自己利用では、時間が短すぎる、partialに偏る、検索から戻ると記録が切れる、長時間放置後に再開しない、前日の記事が重複する、同期が止まる、という違和感を記録する。idle60秒など既知の計測条件は併記し、期待する使用感と測定仕様の差を判断する。利用していない日は利用日数に含めない。MVPでは実機1台を基準とし、複数端末サービスによる検証は将来のStore公開時に必要性を判断する。
 
@@ -31,8 +31,8 @@ P0は閉じた検証の縦断確認と漏洩・二重計上・削除復活の防
 
 | ID | 優先度 | 前提・依存 | 完了する作業 | 主な受入/Gate |
 |---|---|---|---|---|
-| ST-01 | P1 | 管理者がHTTPS originと実provider資格情報を用意、ST-03 | Google/GitHubの登録・callback・テストuser・secret注入 | D15～17、G03/G10 |
-| ST-02 | P0/P1 | ST-01。独立したQA user A/Bとbrowser profile | 実OAuth、明示identity追加、state/nonce/replay、scope/user分離 | D08/D10/D15～17、G03/G09 |
+| ST-01 | P1 | 共通認証に登録された Web クライアント、ST-03 | 発行元とコールバック、秘密ファイル、共通ログインと本人確認の設定 | D15～17、G03/G10 |
+| ST-02 | P0/P1 | ST-01。独立した QA アカウント A/B とブラウザプロファイル | 実 OIDC、共通アカウントでの外部連携、state・nonce・再利用拒否、権限とユーザーの分離 | D08/D10/D15～17、G03/G09 |
 | ST-03 | P1 | 選んだ検証配備先、DNS/TLS、PG永続領域 | HTTPS、cookie/CORS/CSRF/cache/log/秘密管理 | D21/D24、G00/G09/G10 |
 | ST-04 | P1 | application ID、署名鍵と配布方式を決定、ST-03 | 署名APK/拡張、install/update/unlink/uninstall、生成物検査 | N11/D05/D08/D19/D21、G00/G10 |
 | ST-05 | P0 | API35 emulator、linked QA user、最終APK。後日物理端末 | Native focus、Reader/navigation/lifecycleの操作と区間照合 | N01～14、R06/07/09/10/13、G01/G05/G06 |
@@ -63,30 +63,32 @@ P0は閉じた検証の縦断確認と漏洩・二重計上・削除復活の防
 | ST-13 | 追加修正source `dd575fb3362a43ca00043248bddf9dcca190c385`で[remote CI全4job成功](https://github.com/caprice1026-disc/Wikimf/actions/runs/37196169054)。PG95/JVM10/Native8+pairing1と[3artifactのmanifest](evidence/issues-artifact-manifest.json)を固定。[画面刷新と追加検証](issue-fixes-dashboard.md)を参照 | 実環境のST結果を追加し、公開配布source/hashを再照合してG10を判定。CIに実OAuth/実browser/emulator instrumentationは含まれない。 |
 | ST-13追加 | 最新source `87ad275e62ddba6a83d8467b0ab58e568bbad5ad`の[CI全4job成功](https://github.com/caprice1026-disc/Wikimf/actions/runs/37204922058)。tracker14/拡張12、Native11、debug/release JVM各10件を確認し、[ST署名APK manifest](evidence/android-st-artifact-manifest.json)へ固定 | 実機/HTTPS/OAuth/3〜7日の結果と正式公開対象を別途照合する。 |
 
-## ST-01: provider登録
+## ST-01　共通ログインの接続設定
 
-検証用にAPI originとDashboard originを決める。以下の`https://api.example.test`は説明用で、実接続先ではない。現在の実装はBackendで認証し、Android/拡張はwikimf独自の端末grantをWebで承認する構成。
+[Web 公開手順](production.md) と [API 契約](../../packages/contracts/api.md) に沿って、次の項目を区別して記録する。
 
-1. GoogleのWeb application OAuth clientを作り、同意画面・検証用userを設定する。認可redirect URIは実API originに`/api/v1/auth/google/callback`を付けた値。実装scopeは`openid profile`。scheme、host、path、末尾slashを一致させる。[Google Web server OAuth](https://developers.google.com/identity/protocols/oauth2/web-server)
-2. GitHub OAuth Appを登録する。HomepageはDashboard、Authorization callbackは実API originの`/api/v1/auth/github/callback`。現在の実装scopeは`read:user`。providerのdevice flowをwikimf端末grantと混同しない。[GitHub OAuth App登録](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app)
-3. `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`/`GITHUB_CLIENT_ID`/`GITHUB_CLIENT_SECRET`をBackendだけへ注入する。登録画面・環境値・tokenをreportへ貼らない。secretの保管/失効担当と検証後のQA grant削除を記録する。
-4. 実providerの同意画面からBackend callback→Dashboardまでを各1回行い、provider名、UTC日時、内部user_idの一致/不一致、HTTP結果だけを保存する。provider登録完了だけをログイン成功にしない。
+1. Wikimf の Backend から `https://auth.yurufuwasystem.dev/realms/yurufuwa/.well-known/openid-configuration` を取得し、発行元と認可・トークン・公開鍵の各 URL が [OIDC 実装](../../apps/backend/wikimf/oidc.py) と一致することを確認する。
+2. クライアント ID は `wikimf`。戻り先は `https://wikimf.yurufuwasystem.dev/api/v1/auth/oidc/callback` に完全一致させる。Wikimf 専用のシークレットを Backend だけが読めることを確かめる。Google・GitHub のシークレットは共通認証側で管理する。
+3. ログインを開始し、共通認証の画面に遷移すること、キャンセル時に Dashboard が再試行を案内することを確認する。テスト用の仮の応答、実サーバーとの通信、実際の本人確認完了は別々の結果として残す。
+4. 許可された QA アカウントで認可コードの交換と Dashboard への復帰まで確認する。初回だけ共通 ID の作成に進み、次回は同じ利用者でログインできることを確かめる。認可コード、Cookie、トークン、ユーザー固有の情報は記録に残さない。
 
-## ST-02: 実認証とユーザー分離
+## ST-02　本人確認とユーザー分離
 
-QA A/Bを別profileで使う。AのGoogle→logout→GitHubで、同emailであっても未承認の自動結合がないことを確認する。AとしてログインしたままAccountからGitHubのidentity追加を開始し、承認後はGoogle/GitHub両方の再loginで同じ内部Userになることを確認する。片方解除後は最後のidentityを解除できないことを確認する。
+QA アカウント A/B は別ブラウザプロファイルを使う。Google・GitHub の追加連携と表示名の変更は共通アカウントの設定から行う。連携を承認した二つのログイン方法で同じ Wikimf 利用者に戻れること、表示名の変更と削除が次回ログインで反映されることを確認する。メールアドレスや表示名が同じ別アカウント、旧ログイン方式の利用者に履歴が結合されていないことも確かめる。
 
-追加操作を中断→別providerの通常login、並行したGoogle/GitHub login、別profile callback、state改変、callback再使用、承認拒否/期限切れを試す。実providerの署名/state/PKCE確認と、既存の合成provider adapterによる認証suiteは別欄にする。端末grantはcode一致の明示承認が必要で、未承認pending、期限切れ、pollの429、exchange1回、replay拒否を確認する。Wikipedia JS/popupへtokenを返さないことも確認する。
+別のブラウザ、変更した state、同じコールバックの再使用、重複したパラメーター、期限切れ、発行元不一致ではセッションを発行しない。署名・nonce・PKCE の異常系は隔離したテスト環境で検証する。端末の連携は確認コードの明示承認、未承認・期限切れ、ポーリングの上限、交換の一回性、WebView や拡張のコンテンツ側にトークンが届かないことを確認する。
 
-Issue #18で追加した本人確認も同じ実providerで検証する。10分を過ぎたsessionでは重要操作が403となり、Google/GitHubで既存identityを選んだ後だけ実行できること、別subject・別session・取消では操作を継続しないこと、戻った画面で削除を自動実行しないことを確認する。Googleは `prompt=select_account consent`、GitHubは `prompt=select_account` を使う。既存のprovider sessionがある場合のパスワード/MFA再入力は保証しないため、放置端末に対する認証強度を実画面で評価し、公開前に受入方針を決める。[Google OIDC](https://developers.google.com/identity/openid-connect/openid-connect)、[GitHub OAuth](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps)
+本人確認から10分以上経った状態で、削除や公開範囲の拡大が HTTP 403 になることを確認する。共通ログインのセッションを再利用しただけでは確認時刻を更新しない。本人確認は `prompt=login` と `max_age=0` を指定し、同じ利用者・同じ開始セッション・新しい `auth_time` の場合だけ成功させる。別アカウント、取消、古い認証時刻の場合は操作を継続しない。本人確認後はセッションと CSRF トークンを更新し、削除を自動実行しない。[OpenID Connect の認証時刻](https://openid.net/specs/openid-connect-core-1_0.html#IDToken)
+
+Wikimf のログアウトでは現在の Web セッションが終了する。削除を許可した QA アカウントで Wikimf から退会し、Wikimf の全セッションと端末の失効、および共通アカウントと他サービスの存続を確認する。
 
 端末tokenでprivacy/manual/delete APIを呼び403、AからBのsession/article stateへ操作して拒否、revoked tokenで401を確認する。拒否後のBの統計増分は0。照合は合成QAデータだけで行う。
 
 ## ST-03: HTTPSと秘密・cache境界
 
-検証配備は`ENVIRONMENT=production`、実HTTPSの`API_ORIGIN`/`DASHBOARD_ORIGIN`、独立した十分なランダム`SESSION_SECRET`、強いDB資格情報を使う。現実装はproductionでHTTPS origins/SESSION_SECRET/PGが欠けると起動を拒否する。proxy/TLS終端、SPA route fallback、API path、DB永続化、複数worker時のproxy側rate limit、backup保存先をrunbookへ固定する。開発用HTTP localhost/10.0.2.2、`wikimf.example`、QA provider adapterを配布接続先として使わない。
+検証配備は`ENVIRONMENT=production`、実HTTPSの`API_ORIGIN`/`DASHBOARD_ORIGIN`、独立した十分なランダム`SESSION_SECRET`、強いDB資格情報を使う。現実装はproductionでHTTPS origins/SESSION_SECRET/PG/専用 OIDC シークレットが欠けると起動を拒否する。proxy/TLS終端、SPA route fallback、API path、DB永続化、複数worker時のproxy側rate limit、backup保存先をrunbookへ固定する。開発用HTTP localhost/10.0.2.2、`wikimf.example`、QA provider adapterを配布接続先として使わない。
 
-実HTTPSでWeb session/OAuth cookieのSecure/HttpOnly/SameSite/path、異origin CORS、CSRF欠落/改変403、公開routeと`/me`のresponse分離、no-storeを確認する。CDN/proxyが私的APIをcacheしない設定も確認する。A logout→B login→browser back、offline cache、再読み込みでAのデータが出ないことを保存する。
+実HTTPSで`__Host-wikimf_session` と `__Host-wikimf_oauth` の Secure、HttpOnly、SameSite=Lax、Path=/、Domain 指定なし、異origin CORS、CSRF欠落/改変403、公開routeと`/me`のresponse分離、no-storeを確認する。CDN/proxyが私的APIをcacheしない設定も確認する。A logout→B login→browser back、offline cache、再読み込みでAのデータが出ないことを保存する。
 
 合成canaryのtoken/検索語を使い、proxy/access/errorログ、Backend例外、logcat/crash、browser console、export、APK/JS bundleを走査する。実secretを検索文字列やレポートに残さず、漏洩の有無と対象ファイルだけを保存する。本文、fragment、referrer、URL queryの不要なログも対象にする。独立した非公式サービスであること、privacy/保持/削除/ライセンス導線を確認する。
 
@@ -154,6 +156,8 @@ manual-only変更/解除で時間・文字・自動称号を作らないこと�
 ## ST-11: migration・復旧
 
 空DB migrationに加え、QAデータを持つ0002から0004へのupgrade、履歴の保持、連携待ちcodeの失効、既存Web sessionの再認証要求、実PG dump/restore後の削除/失効safety適用を14項目で確認済み。[verify_recovery.py](../../scripts/verify_recovery.py)の[追加report](evidence/issues-14-18-recovery.json)を参照する。検証配備先ではbackup運用・復旧時間とreplay照合を追加で確認する。
+
+現行版は `0005_oidc_flows` までの更新を別途検査する。更新前の旧ログイン情報と読書履歴を保持し、新規の共通アカウントへ自動結合しないことを確認する。[配布・更新手順](production.md) に沿って、検証用の複製 DB で更新と失敗時の復旧を試す。異なるタグや SHA、失敗した CI、照合できない配布物では切り替えない。メンテナンス中の API が 503 となり、切り替え成功時または旧版への復帰後に再開することを確かめる。
 
 別databaseでbackupを採取→書込み/削除/identity解除/epoch更新→最新safety ledgerを保存→古いbackupを復元→最新safety適用→replayを実行する。backupに存在しなかった記事に関する削除markerも安全に扱う。旧token/Web sessionの拒否、manual非復活、collection/publication OFF、再開の明示同意を確認する。削除台帳もbackupと同時点に戻すだけでは削除復活を防げない。
 
