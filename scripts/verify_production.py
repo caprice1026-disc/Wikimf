@@ -45,12 +45,20 @@ with httpx.Client(base_url='https://127.0.0.1', headers=headers, verify=ctx, tru
         r = client.get(path)
         assert r.status_code == code and r.headers['content-type'].startswith('application/json')
         assert r.headers['cache-control'] == 'no-store'
-    r = client.get('/api/v1/auth/github/start')
+    assert client.get('/api/v1/auth/google/start').status_code == 404
+    assert client.get('/api/v1/auth/github/start').status_code == 404
+    r = client.get('/api/v1/auth/oidc/start')
     target = urlsplit(r.headers['location'])
-    assert target.hostname == 'github.com'
-    assert parse_qs(target.query)['redirect_uri'] == [origin + '/api/v1/auth/github/callback']
-    assert 'secure' in r.headers['set-cookie'].lower()
-print('PASS: client certificate, SPA, API, GitHub redirect (not real OAuth)')
+    assert target.hostname == 'auth.yurufuwasystem.dev'
+    query = parse_qs(target.query)
+    assert query['redirect_uri'] == [origin + '/api/v1/auth/oidc/callback']
+    assert query['client_id'] == ['wikimf'] and query['scope'] == ['openid']
+    assert query['code_challenge_method'] == ['S256'] and query['nonce']
+    assert r.headers['set-cookie'].startswith('__Host-wikimf_oauth=') and 'secure' in r.headers['set-cookie'].lower()
+    response = client.get('/api/v1/auth/oidc/callback', params={'state':query['state'][0],
+                          'iss':'https://auth.yurufuwasystem.dev/realms/yurufuwa','error':'access_denied'})
+    assert response.status_code == 303 and 'oauth_cancelled' in response.headers['location']
+print('PASS: client certificate, SPA, API, OIDC redirect and cancellation')
 """
 
 
@@ -69,9 +77,7 @@ def main():
     env = {k: v for k, v in os.environ.items() if not k.startswith(("WIKIMF_", "COMPOSE_"))}
     env.update(WIKIMF_BACKEND_IMAGE=image, WIKIMF_POSTGRES_PASSWORD=secrets.token_hex(32),
                WIKIMF_DB_PASSWORD=secrets.token_hex(32) + "@%40", WIKIMF_SESSION_SECRET=secrets.token_hex(32))
-    for provider in ("GOOGLE", "GITHUB"):
-        env[f"WIKIMF_{provider}_CLIENT_ID"] = "test-id"
-        env[f"WIKIMF_{provider}_CLIENT_SECRET"] = "test-only"
+    env["WIKIMF_OIDC_SECRET_FILE"] = str(ROOT / ".tmp" / "unused-test-secret")
 
     def run(*args, capture=False):
         return subprocess.run(args, env=env, cwd=ROOT, check=True, text=True,
@@ -92,6 +98,10 @@ def main():
     (ROOT / ".tmp").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=ROOT / ".tmp") as tmp:
         work = Path(tmp)
+        secret = work / "wikimf_secret"
+        secret.write_text(secrets.token_hex(32), encoding="ascii")
+        secret.chmod(0o444 if os.name != "nt" else 0o600)
+        env["WIKIMF_OIDC_SECRET_FILE"] = str(secret)
         tls = work / "tls"
         tls.mkdir()
         run("docker", "run", "--rm", "--network", "none", "-v", f"{tls}:/tls",

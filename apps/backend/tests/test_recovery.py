@@ -10,17 +10,18 @@ from wikimf.db import Article,DeletionMarker,Device,Identity,ManualState,Reading
 def test_restore_does_not_restore_unlinked_identity(env):
     app,client,ids = env
     with app.state.sessions() as db:
-        identify(db,"github","restore-github","Reader",ids["user_id"])
-        original = db.scalar(select(Identity).where(Identity.user_id==ids["user_id"],Identity.provider=="google"))
+        original = Identity(user_id=ids["user_id"],provider="google",subject="legacy")
+        db.add(original)
+        db.flush()
         backup_identity = {k:getattr(original,k) for k in ("id","user_id","provider","subject","linked_at")}
+        db.delete(original)
         db.commit()
-    assert client.delete("/api/v1/me/identities/google",headers=web_headers(ids)).status_code == 200
     with app.state.sessions() as db:
         ledger = safety_manifest(db)
         db.add(Identity(**backup_identity))  # Simulate the older backup's login method.
         db.commit()
         apply_safety(db,ledger)
-        assert [i.provider for i in db.scalars(select(Identity).where(Identity.user_id==ids["user_id"]))] == ["github"]
+        assert [i.provider for i in db.scalars(select(Identity).where(Identity.user_id==ids["user_id"]))] == ["yurufuwa"]
         assert not list(db.scalars(select(WebSession)))
         assert all(d.revoked_at for d in db.scalars(select(Device)))
 

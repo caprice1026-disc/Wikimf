@@ -21,7 +21,7 @@ def lan(env, monkeypatch, tmp_path):
     base, _, ids = env
     for name, value in {'ENVIRONMENT':'lan', 'LAN_TEST_MODE':'1', 'API_ORIGIN':ORIGIN, 'DASHBOARD_ORIGIN':ORIGIN}.items():
         monkeypatch.setenv(name, value)
-    for name in ('GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GITHUB_CLIENT_ID', 'GITHUB_CLIENT_SECRET'):
+    for name in ('OIDC_CLIENT_SECRET', 'OIDC_CLIENT_SECRET_FILE', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GITHUB_CLIENT_ID', 'GITHUB_CLIENT_SECRET'):
         monkeypatch.delenv(name, raising=False)
     path = tmp_path / 'bootstrap.json'
     app = create_lan_app(base.state.engine.url.render_as_string(hide_password=False), FixtureWiki(), path)
@@ -151,9 +151,10 @@ def test_lan_requires_private_numeric_same_origin(lan, monkeypatch, origin):
         lan_origin()
 
 
-def test_lan_refuses_real_oauth_and_wrong_database(lan, monkeypatch):
+@pytest.mark.parametrize('key', ['OIDC_CLIENT_SECRET', 'OIDC_CLIENT_SECRET_FILE', 'GOOGLE_CLIENT_ID'])
+def test_lan_refuses_real_oauth_and_wrong_database(lan, monkeypatch, key):
     app, _, _, _ = lan
-    monkeypatch.setenv('GOOGLE_CLIENT_ID', 'real-client')
+    monkeypatch.setenv(key, 'real-client')
     with pytest.raises(RuntimeError, match='real OAuth'):
         lan_origin()
     with pytest.raises(RuntimeError, match='dedicated PostgreSQL'):

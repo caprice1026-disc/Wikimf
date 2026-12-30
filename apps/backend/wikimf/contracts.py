@@ -176,7 +176,6 @@ class PrivacyInput(StrictModel):
     publish_total_time: StrictBool | None = None
     publish_achievements: StrictBool | None = None
     timezone: str | None = Field(default=None, max_length=64)
-    display_name: str | None = Field(default=None, min_length=1, max_length=100)
 
 
 class BatchGet(StrictModel):

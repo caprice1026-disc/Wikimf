@@ -39,7 +39,7 @@ def env():
     app = create_app(url,FixtureWiki())
     Base.metadata.create_all(app.state.engine)
     with app.state.sessions() as db:
-        user = identify(db,"google","fixture-google","Fixture reader")
+        user = identify(db,"yurufuwa","fixture-oidc","Fixture reader")
         user.collection_enabled,user.consent_version = True,"privacy-v1"
         web_secret,web = issue_web_session(db,user.id)
         secret = token()

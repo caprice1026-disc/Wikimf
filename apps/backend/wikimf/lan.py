@@ -36,7 +36,8 @@ def lan_origin():
         valid = False
     if not valid or origin != os.getenv('DASHBOARD_ORIGIN'):
         raise RuntimeError('LAN requires one explicit private IPv4 HTTP origin with a port')
-    if any(os.getenv(key) for key in ('GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GITHUB_CLIENT_ID', 'GITHUB_CLIENT_SECRET')):
+    if any(os.getenv(key) for key in ('OIDC_CLIENT_SECRET', 'OIDC_CLIENT_SECRET_FILE',
+                                      'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GITHUB_CLIENT_ID', 'GITHUB_CLIENT_SECRET')):
         raise RuntimeError('Keep real OAuth credentials out of the LAN test stack')
     return origin
 

@@ -119,6 +119,10 @@ try {
   const exchange = await exchangeResponse.json();
   assert.equal(exchange.user_id, fixture.user_id);
   await page.goto(`${base}/app/settings/account`);
+  await page.getByText(me.display_name, { exact: true }).waitFor();
+  assert.equal(await page.getByRole('textbox', { name: '表示名' }).count(), 0);
+  const settings = page.getByRole('link', { name: '共通アカウントの設定を開く' });
+  assert.equal(await settings.getAttribute('href'), 'https://auth.yurufuwasystem.dev/realms/yurufuwa/account/');
   const ownDevice = page.locator('.management-row').filter({ hasText: deviceLabel });
   await ownDevice.getByRole('button', { name: '端末を解除', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: '解除する', exact: true }).click();
@@ -132,6 +136,6 @@ try {
   assert.equal(await page.locator('body').evaluate(el => el.scrollWidth > window.innerWidth), false);
   assert.deepEqual(problems, []);
   assert.deepEqual(failures, []);
-  await writeFile(new URL('../output/redesign-real-api-browser-smoke.json', import.meta.url), JSON.stringify({ result: 'pass', verified_at: new Date().toISOString(), data: 'isolated synthetic QA user', transport: 'real HTTP API with isolated QA server', verified: ['cookie-session-csrf-read', 'overview', 'server-library-filter-sort', 'article-record-delete-cancel', 'activity-source-filter', 'statistics-period-timezone', 'achievements', 'privacy-controls', 'explicit-grant-approval', 'web-grant-code-not-disclosed', 'recent-auth-until-contract', 'native-grant-exchange', 'own-device-revocation', 'revoked-token-rejected', '390px-no-overflow', ...(crossSource ? ['same-owner-android-chrome-visible-readings'] : [])], cross_source: crossSource, browserErrors: 0, serverErrors: 0 }, null, 2));
-  console.log(`Dashboard actual API browser smoke: PASS (${crossSource ? 16 : 15} checks; synthetic QA identity/metadata, real HTTP/API).`);
+  await writeFile(new URL('../output/redesign-real-api-browser-smoke.json', import.meta.url), JSON.stringify({ result: 'pass', verified_at: new Date().toISOString(), data: 'isolated synthetic QA user', transport: 'real HTTP API with isolated QA server', verified: ['cookie-session-csrf-read', 'overview', 'server-library-filter-sort', 'article-record-delete-cancel', 'activity-source-filter', 'statistics-period-timezone', 'achievements', 'privacy-controls', 'explicit-grant-approval', 'web-grant-code-not-disclosed', 'recent-auth-until-contract', 'native-grant-exchange', 'shared-account-link-and-label', 'own-device-revocation', 'revoked-token-rejected', '390px-no-overflow', ...(crossSource ? ['same-owner-android-chrome-visible-readings'] : [])], cross_source: crossSource, browserErrors: 0, serverErrors: 0 }, null, 2));
+  console.log(`Dashboard actual API browser smoke: PASS (${crossSource ? 17 : 16} checks; synthetic QA identity/metadata, real HTTP/API).`);
 } finally { await browser.close(); }

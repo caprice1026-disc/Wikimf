@@ -2,10 +2,10 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { mutate } from './api';
 import { useAuth } from './auth';
-import { useMutation, useResource } from './hooks';
+import { useMutation } from './hooks';
 import { ConfirmDialog, MutationNotice, PageHeader, Resource, TimezoneSelect } from './components';
 import { ReauthenticationPanel, SettingsTabs } from './Settings';
-import type { Identity, Page, Privacy } from './types';
+import type { Privacy } from './types';
 
 function PrivacyForm({ saved }: { saved: Privacy }) {
   const { savePrivacy, savingPrivacy } = useAuth();
@@ -79,7 +79,11 @@ function PrivacyForm({ saved }: { saved: Privacy }) {
           </p>
           {(
             [
-              ['profile_public', '公開プロフィール', 'あなたの表示名のページを公開します。'],
+              [
+                'profile_public',
+                '公開プロフィール',
+                '共通のユーザー ID と表示名を公開します。ほかのサービスでの活動と結び付けられる可能性があります。',
+              ],
               [
                 'publish_total_time',
                 '総読書時間を公開',
@@ -120,7 +124,6 @@ function PrivacyForm({ saved }: { saved: Privacy }) {
 
 export function PrivacyPage() {
   const { privacy, refresh } = useAuth();
-  const identities = useResource<Page<Identity>>('/me/identities');
   const download = useMutation();
   const deletion = useMutation();
   const [confirm, setConfirm] = useState<'history' | 'account'>();
@@ -163,9 +166,7 @@ export function PrivacyPage() {
         description="記録するか、何を公開するか。いつでも、自分で選べます。"
       />
       <SettingsTabs />
-      <Resource value={identities}>
-        {(data) => <ReauthenticationPanel providers={data.items} />}
-      </Resource>
+      <ReauthenticationPanel />
       <div id="recording" tabIndex={-1}>
         <Resource value={privacy}>{(saved) => <PrivacyForm saved={saved} />}</Resource>
       </div>
@@ -186,7 +187,7 @@ export function PrivacyPage() {
       <section className="danger-zone">
         <h2>読書履歴をすべて削除</h2>
         <p>
-          読書活動、手動状態、統計、称号の根拠を削除します。アカウントとログイン方法は残ります。削除前の端末キューは受け付けません。
+          読書活動、手動状態、統計、称号の根拠を削除します。アカウントは残ります。削除前の端末キューは受け付けません。
         </p>
         <button className="danger outline" onClick={() => setConfirm('history')}>
           履歴をすべて削除
@@ -194,7 +195,10 @@ export function PrivacyPage() {
       </section>
       <section className="danger-zone">
         <h2>アカウントを削除</h2>
-        <p>読書履歴とアカウントを削除し、すべての Web セッションと端末トークンを失効します。</p>
+        <p>
+          wikimf の読書履歴とアカウントを削除し、すべての端末で wikimf からログアウトします。
+          共通アカウントとほかのサービスのデータは残ります。
+        </p>
         <button className="danger outline" onClick={() => setConfirm('account')}>
           アカウントを削除
         </button>
@@ -215,7 +219,7 @@ export function PrivacyPage() {
           <p>
             {confirm === 'history'
               ? '読書活動、手動状態、時間・文字数・称号への寄与が消えます。アカウントは残ります。端末が再送する古い履歴は復活しません。'
-              : 'すべての個人記録を削除し、このブラウザと連携端末をログアウトします。'}
+              : 'wikimf のアカウントとすべての読書記録を削除します。共通アカウントは残ります。'}
           </p>
           <p>この操作は取り消せません。</p>
           <MutationNotice value={deletion} />

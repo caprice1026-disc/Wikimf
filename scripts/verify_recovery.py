@@ -58,7 +58,7 @@ def main():
             for i in range(3):
                 user=identify(db,"google","recovery-"+str(i),"Recovery fixture")
                 if i==0:
-                    identify(db,"github","recovery-github","Recovery fixture",user.id)
+                    db.add(Identity(user_id=user.id,provider="github",subject="recovery-github"))
                 user.collection_enabled,user.consent_version=True,"privacy-v1"
                 secret,web=issue_web_session(db,user.id)
                 device_secret=token()
@@ -110,7 +110,10 @@ def main():
                 extra=Article(wiki="enwiki",page_id=999,title="Post-backup article",canonical_url="https://en.wikipedia.org/wiki/New",namespace=0,trackable=True)
                 db.add(extra);db.commit();extra_id=extra.id
             ids=credentials[0];client.cookies.set("wikimf_session",ids["web_secret"])
-            assert client.delete("/api/v1/me/identities/google",headers=web_headers(ids)).status_code==200
+            # Simulate removal of a legacy provider before the common-login migration.
+            with app.state.sessions() as db:
+                db.delete(db.scalar(select(Identity).where(Identity.user_id==ids["user_id"],Identity.provider=="google")))
+                db.commit()
             assert client.delete("/api/v1/me/articles/"+extra_id+"/history",headers=web_headers(ids)).status_code==200
             ids=credentials[2];client.cookies.set("wikimf_session",ids["web_secret"])
             assert client.put("/api/v1/me/articles/"+extra_id+"/state",headers=web_headers(ids),json={"state":"completed"}).status_code==200

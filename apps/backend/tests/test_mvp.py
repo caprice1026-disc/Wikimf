@@ -178,17 +178,17 @@ def test_manual_state_and_deletion_no_resurrection(env):
     assert send(client,ids,event).json()["results"][0]["code"] == "recording_epoch_mismatch"
 
 
-def test_identity_link_privacy_export_revoke_account(env):
+def test_common_identity_privacy_export_revoke_account(env):
     app,client,ids = env
     assert client.get("/api/v1/profiles/"+ids["user_id"]).status_code == 404
     with app.state.sessions() as db:
-        same = identify(db,"github","same-reader","Same name",ids["user_id"])
-        separate = identify(db,"google","different-reader","Same name")
+        same = identify(db,"yurufuwa","fixture-oidc","Same name")
+        separate = identify(db,"yurufuwa","different-reader","Same name")
         assert same.id != separate.id
         db.commit()
-    assert len(client.get("/api/v1/me/identities").json()["items"])==2
-    assert client.delete("/api/v1/me/identities/github",headers=web_headers(ids)).status_code == 200
-    assert client.delete("/api/v1/me/identities/google",headers=web_headers(ids)).json()["error"]["code"] == "last_identity"
+    assert client.get("/api/v1/me/identities").status_code == 404
+    assert client.delete("/api/v1/me/identities/github",headers=web_headers(ids)).status_code == 404
+    assert client.patch("/api/v1/me/privacy",headers=web_headers(ids),json={"display_name":"fake"}).status_code == 422
     headers = web_headers(ids)
     assert client.patch("/api/v1/me/privacy",headers=headers,json={"profile_public":True,"publish_total_time":True}).status_code == 200
     public = client.get("/api/v1/profiles/"+ids["user_id"]).json()

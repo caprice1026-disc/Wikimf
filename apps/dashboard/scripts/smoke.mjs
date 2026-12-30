@@ -1,4 +1,4 @@
-// Deterministic, synthetic API fixtures. This checks browser behavior, not live OAuth or server isolation.
+// Synthetic API fixtures for the OIDC Dashboard. No live identity provider or backend required.
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -76,6 +76,7 @@ let activities = [
 ];
 let pendingPrivacyPatch;
 let pendingStats;
+let reauthTarget;
 let privacy = {
   collection_enabled: false,
   consent_version: null,
@@ -83,10 +84,8 @@ let privacy = {
   publish_total_time: false,
   publish_achievements: false,
   timezone: 'Asia/Tokyo',
-  display_name: 'Reader fixture',
 };
-let identities = [{ provider: 'google', linked_at: now }],
-  expectedReauthProvider = 'google';
+let displayName = 'Reader fixture (@reader)';
 let devices = [
   {
     device_id: 'device-fixture-1',
@@ -169,27 +168,30 @@ await page.route('**/api/v1/**', async (route) => {
       ['profile_public', 'publish_total_time', 'publish_achievements'].some(
         (key) => request.postDataJSON()[key] === true && !privacy[key]
       )) ||
-      (method === 'DELETE' && ['/me', '/me/history'].includes(path)) ||
-      path.endsWith('/link'))
+      (method === 'DELETE' && ['/me', '/me/history'].includes(path)))
   ) {
     status = 403;
     body = { error: { code: 'reauthentication_required' } };
-  } else if (/^\/auth\/(google|github)\/reauthenticate$/.test(path)) {
+  } else if (path === '/auth/logout') {
     assert.equal(method, 'POST');
-    assert.equal(
-      path,
-      `/auth/${expectedReauthProvider}/reauthenticate`,
-      'selected linked provider is posted'
-    );
-    const target = url.searchParams.get('return_to');
-    assert.ok(['/app/settings/account', '/app/settings/privacy'].includes(target));
+    authenticated = false;
+  } else if (path === '/auth/oidc/reauthenticate') {
+    assert.equal(method, 'POST');
+    reauthTarget = url.searchParams.get('return_to');
+    assert.ok(['/app/settings/account', '/app/settings/privacy'].includes(reauthTarget));
+    body = { authorization_url: `${base}/api/v1/auth/oidc/start?reauth=fixture` };
+  } else if (path === '/auth/oidc/start') {
+    assert.equal(method, 'GET');
+    assert.equal(url.searchParams.get('reauth'), 'fixture');
+    assert.ok(reauthTarget);
+    const target = reauthTarget;
+    reauthTarget = undefined;
     if (reauthMode === 'success') {
       requireRecentAuth = false;
       csrf = 'synthetic-csrf-rotated';
     }
-    body = {
-      authorization_url: `${base}${target}?${reauthMode === 'success' ? 'reauthenticated=1' : 'reauth_error=reauthentication_cancelled'}`,
-    };
+    const result = reauthMode === 'success' ? 'reauthenticated=1' : `reauth_error=reauthentication_${reauthMode}`;
+    return route.fulfill({ status: 303, headers: { location: `${base}${target}?${result}` } });
   } else if (path === '/me') {
     if (method === 'DELETE') {
       assert.equal(request.postDataJSON().confirmation, 'DELETE');
@@ -200,7 +202,7 @@ await page.route('**/api/v1/**', async (route) => {
     } else
       body = {
         user_id: 'fixture-user',
-        display_name: privacy.display_name,
+        display_name: displayName,
         csrf_token: csrf,
         recent_auth_until: requireRecentAuth ? null : new Date(Date.now() + 600000).toISOString(),
         timezone: privacy.timezone,
@@ -214,6 +216,7 @@ await page.route('**/api/v1/**', async (route) => {
         false,
         'PATCH omits unset consent instead of sending null'
       );
+      assert.equal(Object.hasOwn(request.postDataJSON(), 'display_name'), false);
       privacy = { ...privacy, ...request.postDataJSON() };
     }
     body = privacy;
@@ -307,12 +310,7 @@ await page.route('**/api/v1/**', async (route) => {
         ...goals.map((item) => (allEarned ? { ...item, earned: true, progress: item.target } : item)),
       ],
     };
-  else if (path === '/me/identities') body = { items: identities };
-  else if (path.startsWith('/me/identities/') && method === 'DELETE') {
-    assert.ok(identities.length > 1);
-    identities = identities.filter((identity) => !path.endsWith(identity.provider));
-    body = { unlinked: true };
-  } else if (path === '/me/devices') body = { items: devices };
+  else if (path === '/me/devices') body = { items: devices };
   else if (path.startsWith('/me/devices/')) {
     devices[0].revoked = true;
     body = { revoked: true };
@@ -333,7 +331,7 @@ await page.route('**/api/v1/**', async (route) => {
     activities = [];
     body = { deleted: true, recording_epoch: 2 };
   } else if (path === '/me/export')
-    body = { export_version: 1, user: { display_name: 'Reader fixture' }, articles: records };
+    body = { export_version: 1, user: { display_name: displayName }, articles: records };
   else {
     status = 404;
     body = { error: { code: 'fixture_route_missing' } };
@@ -346,16 +344,20 @@ function capture(name, fullPage = true) {
   return page.screenshot({ path, fullPage });
 }
 
-async function checkSavingAcrossSettings(nameSave) {
+async function checkSavingAcrossSettings() {
   const tabs = page.getByRole('navigation', { name: '設定の切り替え' });
   const zone = page.getByLabel('タイムゾーン');
+  await tabs.getByRole('link', { name: 'Privacy & data' }).click();
+  await zone.selectOption('UTC');
   pendingPrivacyPatch = Promise.withResolvers();
   try {
     const posted = page.waitForRequest(
       (req) => req.method() === 'PATCH' && req.url().endsWith('/me/privacy')
     );
-    await nameSave.click();
+    await page.getByRole('button', { name: '設定を保存', exact: true }).click();
     await posted;
+    await tabs.getByRole('link', { name: 'Account', exact: true }).click();
+    await page.getByText(displayName, { exact: true }).waitFor();
     await tabs.getByRole('link', { name: 'Privacy & data' }).click();
     await zone.waitFor();
     assert.equal(await zone.isDisabled(), true);
@@ -364,17 +366,16 @@ async function checkSavingAcrossSettings(nameSave) {
     pendingPrivacyPatch.resolve();
     pendingPrivacyPatch = undefined;
   }
-  await page.locator('.avatar').filter({ hasText: 'R' }).waitFor();
-  for (const value of ['UTC', 'Asia/Tokyo']) {
-    await zone.selectOption(value);
-    await page.getByRole('button', { name: '設定を保存', exact: true }).click();
-    await page.getByText('プライバシー設定を保存しました。').waitFor();
-    assert.equal(privacy.timezone, value);
-    assert.equal(privacy.display_name, 'Reader fixture');
-    assert.equal(await page.locator('.avatar').textContent(), 'R');
-  }
+  await page.waitForFunction(() => {
+    const zone = document.querySelector('.privacy-form select');
+    return zone && !zone.matches(':disabled') && zone.value === 'UTC';
+  });
+  await zone.selectOption('Asia/Tokyo');
+  await page.getByRole('button', { name: '設定を保存', exact: true }).click();
+  await page.getByText('プライバシー設定を保存しました。').waitFor();
+  assert.deepEqual(mutations.at(-1).body, { timezone: 'Asia/Tokyo' });
   await tabs.getByRole('link', { name: 'Account', exact: true }).click();
-  await nameSave.waitFor();
+  await page.getByText(displayName, { exact: true }).waitFor();
 }
 
 async function checkEmptyJournal() {
@@ -450,18 +451,24 @@ async function checkLoginAndRedirects() {
   await page.getByRole('heading', { name: 'プライバシーポリシー', level: 1 }).waitFor();
   assert.equal(new URL(page.url()).pathname, '/privacy');
   assert.ok(await page.locator('#delete').getByRole('link', { name: 'Privacy & data' }).isVisible());
+  await page.locator('#sharing').getByText(/共通のユーザー ID/).waitFor();
+  await page.locator('#delete').getByText(/共通アカウントとほかのサービスのデータは残ります/).waitFor();
   await page.goto(`${base}/app`);
   await page.getByRole('heading', { name: '続きは、あなたのページで。' }).waitFor();
   assert.equal(await policy.getAttribute('href'), '/privacy');
   await capture('login-desktop');
-  assert.ok(await page.getByRole('link', { name: /Google で続ける/ }).getAttribute('href'));
+  const login = page.getByRole('link', { name: '共通アカウントでログイン', exact: true });
+  const start = new URL(await login.getAttribute('href'), base);
+  assert.equal(start.pathname, '/api/v1/auth/oidc/start');
+  assert.equal(start.searchParams.get('return_to'), '/app');
+  assert.equal(await page.locator('a[href*="/auth/"]').count(), 1);
   const loginStart = requests.length;
   for (const logged of [false, true]) {
     authenticated = logged;
     const target = '/link-device/12345678-1234-4234-8234-123456789abc?source=android';
     await page.goto(`${base}/login?error=oauth_cancelled&returnTo=${encodeURIComponent(target)}`);
     await page.getByRole('alert').filter({ hasText: 'ログインをキャンセルしました' }).waitFor();
-    const retry = await page.getByRole('link', { name: /Google で続ける/ }).getAttribute('href');
+    const retry = await login.getAttribute('href');
     assert.equal(new URL(retry, base).searchParams.get('return_to'), target);
     const resume = page.getByRole('link', { name: '現在のログインで続ける', exact: true });
     if (logged) await resume.waitFor();
@@ -477,13 +484,7 @@ async function checkLoginAndRedirects() {
     await page.goto(`${base}/login?error=oauth_failed&returnTo=${encodeURIComponent(target)}`);
     await page.getByRole('alert').waitFor();
     await page.getByRole('link', { name: '現在のログインで続ける', exact: true }).waitFor();
-    assert.equal(
-      new URL(
-        await page.getByRole('link', { name: /Google で続ける/ }).getAttribute('href'),
-        base
-      ).searchParams.get('return_to'),
-      '/app'
-    );
+    assert.equal(new URL(await login.getAttribute('href'), base).searchParams.get('return_to'), '/app');
   }
   assert.equal(
     requests.slice(loginStart).some((item) => item.path === '/me/privacy'),
@@ -737,24 +738,19 @@ async function checkPrivacyAndAccount() {
   await page.getByRole('dialog').getByRole('button', { name: 'キャンセル' }).click();
 
   await page.goto(`${base}/app/settings/account`);
-  await page.getByRole('button', { name: '解除', exact: true }).waitFor();
-  const name = page.getByRole('textbox', { name: '表示名' });
-  const nameSave = page.getByRole('button', { name: '保存', exact: true });
-  const beforeName = requests.length;
-  await name.fill('  New reader  ');
-  await nameSave.click();
-  await page.getByText('表示名を保存しました。').waitFor();
-  assert.equal(await name.inputValue(), 'New reader');
-  assert.equal(await page.locator('.avatar').textContent(), 'N');
-  assert.deepEqual(mutations.at(-1).body, { display_name: 'New reader' });
-  assert.equal(
-    requests.slice(beforeName).some((req) => req.path === '/me'),
-    false
-  );
-  await name.fill('Reader fixture');
-  assert.equal(await page.getByText('表示名を保存しました。').count(), 0);
-  await checkSavingAcrossSettings(nameSave);
-  assert.equal(await page.getByRole('button', { name: '解除', exact: true }).isDisabled(), true);
+  const account = page.getByRole('link', { name: '共通アカウントの設定を開く' });
+  await page.getByText(displayName, { exact: true }).waitFor();
+  assert.equal(await account.getAttribute('href'), 'https://auth.yurufuwasystem.dev/realms/yurufuwa/account/');
+  assert.equal(await page.getByRole('textbox', { name: '表示名' }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: '連携する' }).count(), 0);
+  displayName = '@reader';
+  await page.reload();
+  await page.getByText(displayName, { exact: true }).waitFor();
+  assert.equal(await page.getByText(/Reader fixture/).count(), 0, 'cleared display name is not reused');
+  displayName = 'Reader fixture (@reader)';
+  await page.reload();
+  await page.getByText(displayName, { exact: true }).waitFor();
+  await checkSavingAcrossSettings();
   await page.getByRole('button', { name: '端末を解除', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: '解除する', exact: true }).click();
   await page.getByRole('button', { name: '解除済み', exact: true }).waitFor();
@@ -770,19 +766,26 @@ async function checkReauthenticationAndPairing() {
   assert.equal(privacy.profile_public, false);
   await page.getByRole('link', { name: '本人確認へ進む →' }).click();
   await page.getByRole('button', { name: '本人確認を始める', exact: true }).click();
-  assert.equal(await page.getByLabel('本人確認に使うログイン方法').locator('option').count(), 1);
+  await page.getByRole('heading', { name: '共通アカウントで本人確認' }).waitFor();
+  assert.equal(await page.getByRole('dialog').getByRole('combobox').count(), 0);
   await page.getByRole('dialog').getByRole('button', { name: 'キャンセル', exact: true }).click();
   assert.equal(mutations.filter((item) => item.path.includes('/reauthenticate')).length, 0);
   await page.getByRole('button', { name: '本人確認を始める', exact: true }).click();
   await capture('reauth-dialog-desktop', false);
   await page.getByRole('dialog').getByRole('button', { name: 'キャンセル', exact: true }).click();
   await page.getByRole('button', { name: '本人確認を始める', exact: true }).click();
-  await page.getByRole('dialog').getByRole('button', { name: '選んだ方法で本人確認' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '本人確認に進む' }).click();
   await page.getByText('本人確認をキャンセルしました。設定や履歴は変更していません。').waitFor();
   assert.equal(privacy.profile_public, false);
+  reauthMode = 'identity_mismatch';
+  await page.getByRole('button', { name: '本人確認を始める', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '本人確認に進む' }).click();
+  await page.getByRole('alert').filter({ hasText: '共通アカウントと一致しませんでした' }).waitFor();
+  assert.equal(privacy.profile_public, false);
+  assert.equal(requireRecentAuth, true);
   reauthMode = 'success';
   await page.getByRole('button', { name: '本人確認を始める', exact: true }).click();
-  await page.getByRole('dialog').getByRole('button', { name: '選んだ方法で本人確認' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '本人確認に進む' }).click();
   await page
     .getByText('✓ 本人確認が完了しました。操作をもう一度実行してください。', { exact: true })
     .waitFor();
@@ -797,31 +800,20 @@ async function checkReauthenticationAndPairing() {
   assert.equal(privacy.profile_public, true);
   assert.equal(mutations.at(-1).csrf, 'synthetic-csrf-rotated');
 
-  identities = [
-    { provider: 'google', linked_at: now },
-    { provider: 'github', linked_at: now },
-  ];
   await page.goto(`${base}/app/settings/account`);
-  const googleRow = page
-    .locator('.management-row')
-    .filter({ has: page.getByText('Google', { exact: true }) });
-  await googleRow.getByRole('button', { name: '解除', exact: true }).click();
-  await page.getByRole('dialog').getByRole('button', { name: '解除する', exact: true }).click();
-  await googleRow.getByRole('button', { name: '連携する ↗', exact: true }).waitFor();
-  expectedReauthProvider = 'github';
   await page.getByRole('button', { name: '本人確認を始める', exact: true }).click();
-  assert.equal(await page.getByLabel('本人確認に使うログイン方法').inputValue(), 'github');
-  assert.equal(await page.getByLabel('本人確認に使うログイン方法').locator('option').count(), 1);
-  await page.getByRole('dialog').getByRole('button', { name: '選んだ方法で本人確認' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '本人確認に進む' }).click();
   await page
     .getByText('✓ 本人確認が完了しました。操作をもう一度実行してください。', { exact: true })
     .waitFor();
-  assert.equal(
-    mutations.at(-1).path,
-    '/auth/github/reauthenticate',
-    'unlinking selected provider cannot post to the removed provider'
-  );
-
+  assert.equal(mutations.at(-1).path, '/auth/oidc/reauthenticate');
+  assert.equal(new URL(page.url()).pathname, '/app/settings/account');
+  assert.equal(requests.some(({ path }) => path.startsWith('/me/identities')), false);
+  await page.getByRole('button', { name: 'ログアウト', exact: true }).click();
+  await page.getByRole('link', { name: '共通アカウントでログイン' }).waitFor();
+  assert.equal(mutations.at(-1).path, '/auth/logout');
+  assert.equal(authenticated, false);
+  authenticated = true;
   await page.goto(`${base}/link-device/link-fixture`);
   await page.getByRole('heading', { name: 'Chrome fixture' }).waitFor();
   assert.equal(mutations.filter((item) => item.path.endsWith('/approve')).length, 0);
@@ -999,6 +991,7 @@ async function checkHistoryAndAccountDeletion() {
     mutations.some((item) => item.path === '/me' && item.method === 'DELETE'),
     false
   );
+  await page.getByRole('dialog').getByText(/共通アカウントは残ります/).waitFor();
   await page.getByLabel('削除の確認').fill('DELETE');
   await page.getByRole('dialog').getByRole('button', { name: '削除する', exact: true }).click();
   await page.getByRole('heading', { name: '続きは、あなたのページで。' }).waitFor();
@@ -1052,7 +1045,7 @@ try {
     'invalid-date-recovery',
     'privacy-changes-only',
     'privacy-saves-lock-inputs-and-clear-status',
-    'display-name-updates-without-session-reload',
+    'shared-display-name-refreshed-on-login',
     'confirmation-notices-are-isolated',
     'compact-filter-input-size',
     'dialog-focus-restored',
@@ -1064,12 +1057,14 @@ try {
     'empty-heading-levels-and-search-recovery',
     'empty-activity-period-reset',
     'remaining-achievement-counts',
-    'shared-profile-save-across-settings',
+    'privacy-save-across-settings',
     'csrf',
     'article-delete-reload',
     'privacy-consent-independent-switches',
     'json-export',
-    'last-identity-protection',
+    'single-oidc-login-and-safe-return',
+    'central-account-settings-only',
+    'wikimf-session-logout',
     'device-revoke-confirmation',
     'explicit-device-approval',
     'timezone-url-validation',
@@ -1082,13 +1077,14 @@ try {
     'expired-session-reauthentication',
     'recent-auth-403-boundary',
     'reauth-dialog-cancel-no-post',
-    'reauth-provider-cancel',
-    'reauth-provider-selection-post-csrf',
+    'reauth-oidc-cancel',
+    'reauth-oidc-identity-mismatch',
+    'reauth-oidc-post-csrf',
     'reauth-success-no-auto-replay-csrf-rotation',
     'keyboard-focus-reduced-motion',
     'all-routes-visual-consistency',
     'loading-state-network-delay',
-    'unlink-selected-provider-reauth-fallback',
+    'no-direct-provider-management',
   ];
   await writeFile(
     new URL('../output/redesign-browser-smoke.json', import.meta.url),

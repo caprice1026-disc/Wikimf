@@ -48,6 +48,16 @@ class Identity(Base):
     linked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
+class OidcFlow(Base):
+    __tablename__ = "oidc_flows"
+    state_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    nonce: Mapped[str] = mapped_column(String(64))
+    verifier: Mapped[str] = mapped_column(String(128))
+    return_to: Mapped[str] = mapped_column(String(2000))
+    session_hash: Mapped[str | None] = mapped_column(String(64))
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+
+
 class WebSession(Base):
     __tablename__ = "web_sessions"
     token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)

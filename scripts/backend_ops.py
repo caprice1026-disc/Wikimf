@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"apps/backend"))
 from sqlalchemy import delete,select
-from wikimf.db import Article,DeletionMarker,Device,DeviceLink,Identity,ManualState,ReadingEvent,ReadingSession,User,WebSession,database,now,utc
+from wikimf.db import Article,DeletionMarker,Device,DeviceLink,Identity,ManualState,OidcFlow,ReadingEvent,ReadingSession,User,WebSession,database,now,utc
 from wikimf.ingest import lock_user
 from wikimf.projection import replay,stats
 
@@ -27,6 +27,7 @@ def apply_safety(db,manifest):
     identity_ids = set(manifest["identity_ids"])
     # Used only with API/clients stopped. All restored credentials are revoked.
     db.execute(delete(WebSession))
+    db.execute(delete(OidcFlow))
     db.execute(delete(DeviceLink))
     for device in db.scalars(select(Device)):
         device.revoked_at = now()

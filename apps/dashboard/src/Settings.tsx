@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, NavLink, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { mutate, setCsrfToken } from './api';
 import { useMutation, useResource } from './hooks';
@@ -7,7 +7,7 @@ import { ConfirmDialog, EmptyState, MutationNotice, PageHeader, Resource } from 
 import { Brand, ThemeButton } from './Shell';
 import { useAuth, useTimezone } from './auth';
 import { Icon } from './icons';
-import type { Device, DeviceLink, Identity, Page } from './types';
+import type { Device, DeviceLink, Page } from './types';
 
 export function SettingsTabs() {
   return (
@@ -42,153 +42,56 @@ function LogoutButton() {
   );
 }
 
-function DisplayNameForm() {
-  const { user, privacy, displayName, savePrivacy, savingPrivacy } = useAuth();
-  const [draft, setDraft] = useState<string>();
-  const mutation = useMutation();
-  const name = draft ?? displayName;
-  const changed = name.trim() !== '' && name.trim() !== displayName;
-
-  async function saveName(event: FormEvent) {
-    event.preventDefault();
-    if (!changed || savingPrivacy || privacy.loading) return;
-    const saved = await mutation.run(
-      () => savePrivacy({ display_name: name.trim() }),
-      '表示名を保存しました。'
-    );
-    if (saved) setDraft(undefined);
-  }
-  return (
-    <section className="panel">
-      <h2>あなたの名前</h2>
-      <form className="inline profile-form" onSubmit={saveName}>
-        <label className="field">
-          表示名
-          <input
-            value={name}
-            disabled={savingPrivacy}
-            required
-            maxLength={80}
-            onChange={(event) => {
-              mutation.clear();
-              setDraft(event.target.value);
-            }}
-          />
-        </label>
-        <button disabled={!changed || savingPrivacy || privacy.loading}>保存</button>
-      </form>
-      {savingPrivacy && (
-        <p className="muted small" role="status">
-          設定を保存しています…
-        </p>
-      )}
-      <MutationNotice value={mutation} />
-      {privacy.data?.profile_public && (
-        <p className="muted small">
-          公開プロフィール: <Link to={`/u/${user.data?.user_id}`}>公開ページを確認 ↗</Link>
-        </p>
-      )}
-    </section>
-  );
-}
-
 export function AccountPage() {
-  const identities = useResource<Page<Identity>>('/me/identities');
+  const { user, privacy, displayName } = useAuth();
   const devices = useResource<Page<Device>>('/me/devices');
   const timezone = useTimezone();
   const mutation = useMutation();
-  const [confirmation, setConfirmation] = useState<{
-    type: 'identity' | 'device';
-    id: string;
-    name: string;
-  }>();
-  const [authParams] = useSearchParams();
-  useEffect(() => {
-    if (authParams.get('reauth') === 'required') setConfirmation(undefined);
-  }, [authParams]);
-  function confirmUnlink(target: NonNullable<typeof confirmation>) {
-    mutation.clear();
-    setConfirmation(target);
-  }
-  function linkProvider(provider: Identity['provider']) {
-    return mutation.run(async () => {
-      const result = await mutate<{ authorization_url: string }>(
-        `/me/identities/${provider}/link`,
-        'POST'
-      );
-      window.location.assign(result.authorization_url);
-    });
-  }
+  const [confirmation, setConfirmation] = useState<Device>();
+  const lan = import.meta.env.VITE_LAN_TEST_MODE === '1';
 
   async function unlink() {
     if (!confirmation) return;
-    const path =
-      confirmation.type === 'device'
-        ? `/me/devices/${confirmation.id}`
-        : `/me/identities/${confirmation.id}`;
+    const path = `/me/devices/${confirmation.device_id}`;
     if (await mutation.run(() => mutate(path, 'DELETE'), '連携を解除しました。')) {
       setConfirmation(undefined);
-      if (confirmation.type === 'device') devices.reload();
-      else identities.reload();
+      devices.reload();
     }
   }
   return (
     <div className="narrow-page">
       <PageHeader
         title="Account & devices"
-        description="ログイン方法と、あなたの読書を記録する端末。"
+        description="アカウントと、あなたの読書を記録する端末。"
       />
       <SettingsTabs />
-      <Resource value={identities}>
-        {(data) => <ReauthenticationPanel providers={data.items} />}
-      </Resource>
-      <DisplayNameForm />
+      <ReauthenticationPanel />
       <section className="panel">
-        <h2>ログイン方法</h2>
-        <p className="muted">
-          追加する方法で再認証して、同じアカウントに連携します。メールによる自動結合はしません。
+        <h2>{lan ? '検証アカウント' : 'YurufuwaSystem 共通アカウント'}</h2>
+        <p>
+          <strong>{displayName}</strong>
         </p>
-        <Resource value={identities}>
-          {(data) => (
-            <div className="management-list">
-              {(['google', 'github'] as const).map((provider) => {
-                const connected = data.items.find((item) => item.provider === provider);
-                return (
-                  <div className="management-row" key={provider}>
-                    <div>
-                      <strong>{provider === 'google' ? 'Google' : 'GitHub'}</strong>
-                      <p>
-                        {connected
-                          ? `連携済み · ${dateTime(connected.linked_at, timezone, true)}`
-                          : '未連携'}
-                      </p>
-                    </div>
-                    {connected ? (
-                      <button
-                        className="secondary"
-                        disabled={mutation.busy || data.items.length < 2}
-                        title={data.items.length < 2 ? '最後のログイン方法は解除できません' : undefined}
-                        onClick={() =>
-                          confirmUnlink({ type: 'identity', id: provider, name: provider })
-                        }
-                      >
-                        解除
-                      </button>
-                    ) : (
-                      <button
-                        className="secondary"
-                        disabled={mutation.busy}
-                        onClick={() => linkProvider(provider)}
-                      >
-                        連携する ↗
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </Resource>
+        {!lan && (
+          <>
+            <p className="muted">
+              表示名の変更や Google・GitHub の連携は共通アカウントで行います。
+              表示名は次に wikimf にログインしたときに更新されます。
+            </p>
+            <a
+              href="https://auth.yurufuwasystem.dev/realms/yurufuwa/account/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="button secondary"
+            >
+              共通アカウントの設定を開く <span aria-hidden="true">↗</span>
+            </a>
+          </>
+        )}
+        {privacy.data?.profile_public && (
+          <p className="muted small">
+            <Link to={`/u/${user.data?.user_id}`}>公開プロフィールを確認 →</Link>
+          </p>
+        )}
       </section>
       <section className="panel" id="devices" tabIndex={-1}>
         <h2>連携端末</h2>
@@ -214,13 +117,10 @@ export function AccountPage() {
                     <button
                       className="secondary"
                       disabled={mutation.busy || device.revoked}
-                      onClick={() =>
-                        confirmUnlink({
-                          type: 'device',
-                          id: device.device_id,
-                          name: device.display_name,
-                        })
-                      }
+                      onClick={() => {
+                        mutation.clear();
+                        setConfirmation(device);
+                      }}
                     >
                       {device.revoked ? '解除済み' : '端末を解除'}
                     </button>
@@ -239,19 +139,17 @@ export function AccountPage() {
       </section>
       {!confirmation && <MutationNotice value={mutation} />}
       <section className="panel">
-        <h2>このブラウザからログアウト</h2>
+        <h2>wikimf からログアウト</h2>
         <p className="muted">
-          Web セッションを終了します。連携端末の記録停止は Privacy または端末解除から行えます。
+          このブラウザの wikimf からログアウトします。連携端末の記録は続きます。
+          {!lan &&
+            '共通アカウントのログインは残るため、共有端末では共通アカウントの設定からもログアウトしてください。'}
         </p>
         <LogoutButton />
       </section>
       {confirmation && (
         <ConfirmDialog
-          title={
-            confirmation.type === 'device'
-              ? `${confirmation.name} を解除しますか？`
-              : `${confirmation.name} のログイン連携を解除しますか？`
-          }
+          title={`${confirmation.display_name} を解除しますか？`}
           label="解除する"
           busy={mutation.busy}
           onClose={() => {
@@ -261,9 +159,7 @@ export function AccountPage() {
           onConfirm={unlink}
         >
           <p>
-            {confirmation.type === 'device'
-              ? 'この端末のトークンを失効します。端末は新しい記録を送信できなくなります。未送信キューは端末側で破棄または再連携が必要です。すでにある読書履歴は残ります。'
-              : 'この方法ではログインできなくなります。ほかのログイン方法と、既存の読書履歴は残ります。'}
+            この端末からの記録の送信を止めます。未送信の記録は端末側で破棄するか、もう一度連携して送信してください。すでにある読書履歴は残ります。
           </p>
           <MutationNotice value={mutation} />
         </ConfirmDialog>
@@ -272,15 +168,11 @@ export function AccountPage() {
   );
 }
 
-export function ReauthenticationPanel({ providers }: { providers: Identity[] }) {
+export function ReauthenticationPanel() {
   const { user } = useAuth();
   const timezone = useTimezone();
   const [params] = useSearchParams();
   const [open, setOpen] = useState(false);
-  const [provider, setProvider] = useState(providers[0]?.provider || 'google');
-  const availableProvider = providers.some((identity) => identity.provider === provider)
-    ? provider
-    : providers[0]?.provider;
   const mutation = useMutation();
   const navigate = useNavigate();
   const privacyPage = window.location.pathname.includes('/privacy');
@@ -288,7 +180,7 @@ export function ReauthenticationPanel({ providers }: { providers: Identity[] }) 
   const errors: Record<string, string> = {
     reauthentication_cancelled: '本人確認をキャンセルしました。設定や履歴は変更していません。',
     reauthentication_identity_mismatch:
-      '連携済みのアカウントと一致しませんでした。同じアカウントを選んでやり直してください。',
+      '現在の共通アカウントと一致しませんでした。同じアカウントでもう一度お試しください。',
     reauthentication_session_changed:
       'ログイン状態が変わりました。この画面から本人確認をやり直してください。',
     reauthentication_failed: '本人確認を完了できませんでした。もう一度お試しください。',
@@ -307,7 +199,7 @@ export function ReauthenticationPanel({ providers }: { providers: Identity[] }) 
         <h2>LAN 検証ユーザー</h2>
         <p>
           本人確認が必要な操作は、PC で新しいトークンを発行して<a href="/lan-login">検証ログイン</a>
-          を行ってください。実 OAuth の確認は別に行います。
+          を行ってください。
         </p>
       </section>
     );
@@ -318,12 +210,12 @@ export function ReauthenticationPanel({ providers }: { providers: Identity[] }) 
           <Icon name="shield" />
           重要な操作の本人確認
         </h2>
-        <button className="secondary" onClick={() => setOpen(true)} disabled={!providers.length}>
+        <button className="secondary" onClick={() => setOpen(true)}>
           本人確認を始める
         </button>
       </div>
       <p className="muted small">
-        アカウントや全履歴の削除、ログイン方法の変更、公開範囲の拡大には、10分以内の認証が必要です。
+        wikimf のアカウントや全履歴の削除、公開範囲の拡大には、10分以内の本人確認が必要です。
       </p>
       {until && (
         <p className="muted small">
@@ -347,8 +239,8 @@ export function ReauthenticationPanel({ providers }: { providers: Identity[] }) 
       )}
       {open && (
         <ConfirmDialog
-          title="連携済みの方法で本人確認"
-          label="選んだ方法で本人確認"
+          title="共通アカウントで本人確認"
+          label="本人確認に進む"
           destructive={false}
           busy={mutation.busy}
           onClose={() => {
@@ -356,30 +248,16 @@ export function ReauthenticationPanel({ providers }: { providers: Identity[] }) 
             setOpen(false);
           }}
           onConfirm={() => {
-            if (availableProvider)
-              mutation.run(async () => {
-                const result = await mutate<{ authorization_url: string }>(
-                  `/auth/${availableProvider}/reauthenticate?return_to=${encodeURIComponent(returnTo)}`,
-                  'POST'
-                );
-                window.location.assign(result.authorization_url);
-              });
+            mutation.run(async () => {
+              const result = await mutate<{ authorization_url: string }>(
+                `/auth/oidc/reauthenticate?return_to=${encodeURIComponent(returnTo)}`,
+                'POST'
+              );
+              window.location.assign(result.authorization_url);
+            });
           }}
         >
-          <p>ログイン先で、現在のアカウントに連携したものと同じアカウントを選んでください。</p>
-          <label className="field">
-            本人確認に使うログイン方法
-            <select
-              value={availableProvider || ''}
-              onChange={(event) => setProvider(event.target.value as Identity['provider'])}
-            >
-              {providers.map((identity) => (
-                <option key={identity.provider} value={identity.provider}>
-                  {identity.provider === 'google' ? 'Google' : 'GitHub'}
-                </option>
-              ))}
-            </select>
-          </label>
+          <p>共通アカウントの画面で、現在と同じアカウントを選んでください。</p>
           <p>本人確認だけを行います。戻ってから、削除や設定変更を自分で実行してください。</p>
           <MutationNotice value={mutation} />
         </ConfirmDialog>

@@ -35,7 +35,7 @@ os.environ.setdefault("DASHBOARD_ORIGIN", "http://localhost:5174" if live else "
 app = create_app(url, None if live else FixtureWiki())
 Base.metadata.create_all(app.state.engine)
 with app.state.sessions() as db:
-    user = identify(db,"google","local-live-smoke-identity" if live else "local-smoke-identity","Local verification reader")
+    user = identify(db,"yurufuwa","local-live-smoke-identity" if live else "local-smoke-identity","Local verification reader")
     user.collection_enabled,user.consent_version = True,"privacy-v1"
     secret,web = issue_web_session(db,user.id)
     pc_secret,phone_secret = token(),token()

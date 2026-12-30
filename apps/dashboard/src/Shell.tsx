@@ -97,7 +97,7 @@ const reports: Destination[] = [
   ['/app/achievements', 'Achievements', 'award', '獲得した称号と進み具合'],
 ];
 const settings: Destination[] = [
-  ['/app/settings/account', 'Account & devices', 'account', 'ログイン方法と連携端末'],
+  ['/app/settings/account', 'Account & devices', 'account', 'アカウントと連携端末'],
   ['/app/settings/privacy', 'Privacy & data', 'shield', '公開範囲、記録の停止、保存、削除'],
 ];
 const primary = [...reading, ...reports];

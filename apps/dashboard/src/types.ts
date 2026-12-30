@@ -81,9 +81,7 @@ export type Privacy = {
   publish_total_time: boolean;
   publish_achievements: boolean;
   timezone: string;
-  display_name: string;
 };
-export type Identity = { provider: 'google' | 'github'; linked_at: string };
 export type Device = {
   device_id: string;
   display_name: string;

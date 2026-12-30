@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
-from authlib.integrations.base_client.errors import OAuthError
+from authlib.common.errors import AuthlibBaseError
 from fastapi import Depends, FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -20,17 +20,18 @@ from sqlalchemy import delete, select, text
 from sqlalchemy.exc import IntegrityError
 from starlette.middleware.sessions import SessionMiddleware
 
+from . import oidc
 from .articles import APIError, MediaWikiClient, article_json, resolve
-from .auth import COOKIE, RECENT_AUTH, authenticate, configure_oauth, digest, hash_user_code, identify, issue_web_session, require_recent_auth, token, verify_user_code
+from .auth import COOKIE, RECENT_AUTH, authenticate, digest, hash_user_code, identify, issue_web_session, require_recent_auth, token, verify_user_code
 from .contracts import BatchGet, DeleteAccount, EventBatch, PairApproval, PairExchange, PairInput, PrivacyInput, ResolveInput, StateInput
-from .db import Article, Base, DeletionMarker, Device, DeviceLink, Identity, ManualState, ReadingEvent, ReadingSession, User, WebSession, database, now, read_snapshot, utc
+from .db import Article, Base, DeletionMarker, Device, DeviceLink, Identity, OidcFlow, ManualState, ReadingEvent, ReadingSession, User, WebSession, database, now, read_snapshot, utc
 from .ingest import accept_batch, lock_user
 from .projection import achievements, replay, stamp, stats
 
 PREFIX = "/api/v1"
 
 
-def _check_production_config(api_origin, dashboard, url):
+def _check_production_config(api_origin, dashboard, url, oidc_secret):
     if os.getenv("LAN_TEST_MODE"):
         raise RuntimeError("production must not enable LAN test authentication")
     for origin in (api_origin, dashboard):
@@ -49,10 +50,8 @@ def _check_production_config(api_origin, dashboard, url):
     secret = os.getenv("SESSION_SECRET", "")
     if len(secret.strip()) < 32 or secret == url.password:
         raise RuntimeError("production requires an independent SESSION_SECRET of at least 32 characters")
-    # Both login and identity linking offer both providers in the public Dashboard.
-    for provider in ("GOOGLE", "GITHUB"):
-        if not all(os.getenv(f"{provider}_CLIENT_{key}", "").strip() for key in ("ID", "SECRET")):
-            raise RuntimeError(f"production requires {provider}_CLIENT_ID and {provider}_CLIENT_SECRET")
+    if not oidc_secret or oidc_secret in (secret, url.password):
+        raise RuntimeError("production requires an independent OIDC_CLIENT_SECRET_FILE or OIDC_CLIENT_SECRET")
 
 
 def create_app(database_url=None, mediawiki=None):
@@ -63,11 +62,13 @@ def create_app(database_url=None, mediawiki=None):
     app.state.mediawiki = mediawiki or MediaWikiClient(os.getenv("WIKIMEDIA_USER_AGENT", "wikimf/0.1 (https://github.com/caprice1026-disc/Wikimf)"))
     api_origin = os.getenv("API_ORIGIN", "http://localhost:8000").rstrip("/")
     dashboard = os.getenv("DASHBOARD_ORIGIN", "http://localhost:5173").rstrip("/")
+    app.state.oidc_secret = oidc.client_secret()
     if production:
-        _check_production_config(api_origin, dashboard, engine.url)
-    oauth = configure_oauth()
-    app.state.oauth = oauth
-    app.add_middleware(SessionMiddleware,secret_key=os.getenv("SESSION_SECRET") or token(),session_cookie="wikimf_oauth",max_age=600,same_site="lax",https_only=production)
+        _check_production_config(api_origin, dashboard, engine.url, app.state.oidc_secret)
+    prefix = "__Host-" if production else ""
+    app.state.cookie = prefix + COOKIE
+    app.add_middleware(SessionMiddleware, secret_key=os.getenv("SESSION_SECRET") or token(),
+                       session_cookie=prefix+"wikimf_oauth", max_age=600, same_site="lax", https_only=production)
     app.add_middleware(CORSMiddleware,allow_origins=[dashboard],allow_credentials=True,allow_methods=["GET","POST","PUT","PATCH","DELETE"],allow_headers=["Content-Type","Authorization","X-CSRF-Token"])
     throttles = defaultdict(list)
 
@@ -153,157 +154,112 @@ def create_app(database_url=None, mediawiki=None):
             raise APIError("invalid_return_url")
         return return_to
 
-    @app.post(PREFIX+"/auth/{provider}/reauthenticate")
-    def reauthenticate(provider,request: Request,db=Depends(db_session)):
-        user,_,web = authenticate(request,db,web_only=True)
-        throttle(request,"reauth",10)
-        if not db.scalar(select(Identity).where(Identity.user_id==user.id,Identity.provider==provider)):
-            raise APIError("identity_not_found",404)
-        if provider not in ("google","github") or not oauth.create_client(provider):
-            raise APIError("provider_not_configured",503)
-        return_to = validate_return_to(request.query_params.get("return_to","/app/settings/account"))
+    @app.post(PREFIX+"/auth/oidc/reauthenticate")
+    def reauthenticate(request: Request, db=Depends(db_session)):
+        user, _, web = authenticate(request, db, web_only=True)
+        throttle(request, "reauth", 10)
+        if not app.state.oidc_secret:
+            raise APIError("provider_not_configured", 503)
+        if not db.scalar(select(Identity).where(Identity.user_id == user.id, Identity.provider == oidc.PROVIDER)):
+            raise APIError("identity_not_found", 404)
+        target = validate_return_to(request.query_params.get("return_to", "/app/settings/account"))
         nonce = token()
-        request.session["reauth_intent"] = {"user_id":user.id,"session_hash":web.token_hash,"provider":provider,"nonce":nonce,"created_at":time.time(),"return_to":return_to}
-        return {"authorization_url":api_origin+PREFIX+f"/auth/{provider}/start?reauth="+nonce}
+        request.session["reauth_intent"] = {"session_hash": web.token_hash, "nonce": nonce,
+                                            "created_at": time.time(), "return_to": target}
+        return {"authorization_url": api_origin + PREFIX + "/auth/oidc/start?reauth=" + nonce}
 
-    @app.get(PREFIX+"/auth/{provider}/start")
-    async def oauth_start(provider, request: Request,db=Depends(db_session)):
-        throttle(request,"oauth",10)
-        client = oauth.create_client(provider) if provider in ("google","github") else None
-        if not client:
-            raise APIError("provider_not_configured",503)
-        return_to = validate_return_to(request.query_params.get("return_to", "/home"))
-        link_user_id = None
-        supplied_intent = request.query_params.get("link")
-        supplied_reauth = request.query_params.get("reauth")
-        if supplied_intent and supplied_reauth:
-            raise APIError("invalid_identity_link",400)
-        intent = request.session.pop("link_intent",None)
-        reauth_intent = request.session.pop("reauth_intent",None)
+    @app.get(PREFIX+"/auth/oidc/start")
+    def oauth_start(request: Request, db=Depends(db_session)):
+        throttle(request, "oauth", 10)
+        if not app.state.oidc_secret:
+            raise APIError("provider_not_configured", 503)
+        target = validate_return_to(request.query_params.get("return_to", "/home"))
         session_hash = None
-        if supplied_intent:
-            if not intent or intent["provider"]!=provider or time.time()-intent["created_at"]>600 or not secrets.compare_digest(supplied_intent,intent["nonce"]):
-                raise APIError("invalid_identity_link",400)
-            link_user_id = intent["user_id"]
-            current,_,web = authenticate(request,db,web_only=True)
-            require_recent_auth(web)
-            if current.id != link_user_id:
-                raise APIError("identity_link_session_changed",403)
-            session_hash = web.token_hash
-        if supplied_reauth:
-            if not reauth_intent or reauth_intent["provider"]!=provider or time.time()-reauth_intent["created_at"]>600 or not secrets.compare_digest(supplied_reauth,reauth_intent["nonce"]):
-                raise APIError("invalid_reauthentication",400)
-            current,_,web = authenticate(request,db,web_only=True)
-            if current.id != reauth_intent["user_id"] or web.token_hash != reauth_intent["session_hash"]:
-                raise APIError("reauthentication_session_changed",403)
-            session_hash = web.token_hash
-            return_to = reauth_intent["return_to"]
-        state = token()
-        flows = {key:value for key,value in request.session.get("oauth_flows",{}).items() if time.time()-value["started_at"]<600}
-        if len(flows)>=4:
-            raise APIError("too_many_oauth_flows",429)
-        flows[state] = {"provider":provider,"link_user_id":link_user_id,"return_to":return_to,"started_at":time.time(),
-                        "reauth_user_id":reauth_intent["user_id"] if supplied_reauth else None,"session_hash":session_hash}
-        request.session["oauth_flows"] = flows
-        # Both providers support account selection; password re-entry is provider policy.
-        prompt = {"prompt":"select_account consent" if provider=="google" else "select_account"} if supplied_reauth else {}
-        return await client.authorize_redirect(request,api_origin+PREFIX+f"/auth/{provider}/callback",state=state,code_verifier=secrets.token_urlsafe(48),**prompt)
+        if "reauth" in request.query_params:
+            intent = request.session.pop("reauth_intent", None)
+            if (not intent or time.time() - intent["created_at"] > 600
+                    or not secrets.compare_digest(request.query_params["reauth"].encode(), intent["nonce"].encode())):
+                raise APIError("invalid_reauthentication", 400)
+            _, _, web = authenticate(request, db, web_only=True)
+            if intent["session_hash"] != web.token_hash:
+                raise APIError("reauthentication_session_changed", 403)
+            session_hash, target = web.token_hash, intent["return_to"]
 
-    @app.get(PREFIX+"/auth/{provider}/callback")
-    async def oauth_callback(provider, request: Request, db=Depends(db_session)):
-        client = oauth.create_client(provider) if provider in ("google","github") else None
-        state = request.query_params.get("state","")
-        flows = request.session.get("oauth_flows",{})
-        flow = flows.pop(state,None)
-        request.session["oauth_flows"] = flows
-        if not client or not flow or flow["provider"]!=provider or time.time()-flow["started_at"]>600:
-            raise APIError("oauth_invalid_state",400)
-        def reauth_redirect(key,value):
-            target = flow["return_to"]
-            return RedirectResponse(dashboard+target+("&" if "?" in target else "?")+urlencode({key:value}),status_code=303)
-        async def clear_provider_state():
-            framework = getattr(client, "framework", None)
-            if framework is not None:
-                await framework.clear_state_data(request.session, state)
-        def login_recovery(code):
-            # Only the return validated at start and bound to this state is trusted.
-            return RedirectResponse(dashboard+"/login?"+urlencode({"error":code,"returnTo":flow["return_to"]}),status_code=303)
-        if flow.get("reauth_user_id") and request.query_params.get("error"):
-            await clear_provider_state()
-            return reauth_redirect("reauth_error","reauthentication_cancelled" if request.query_params["error"]=="access_denied" else "reauthentication_failed")
-        if not flow.get("reauth_user_id") and not flow.get("link_user_id") and request.query_params.get("error"):
-            await clear_provider_state()
-            return login_recovery("oauth_cancelled" if request.query_params["error"]=="access_denied" else "oauth_failed")
+        # A signed host-only cookie binds the browser. The verifier stays server-side.
+        browser = request.session.setdefault("browser", token())
+        state = token()
+        flow = OidcFlow(state_hash=digest(browser + state), nonce=token(), verifier=secrets.token_urlsafe(48),
+                        return_to=target, session_hash=session_hash)
+        db.execute(delete(OidcFlow).where(OidcFlow.started_at < now() - timedelta(minutes=10)))
+        db.add(flow)
+        db.commit()
+        return RedirectResponse(oidc.authorize(api_origin, state, flow), status_code=302)
+
+    @app.get(PREFIX+"/auth/oidc/callback")
+    async def oauth_callback(request: Request, db=Depends(db_session)):
+        params = request.query_params
+        browser = request.session.get("browser")
+        if not browser or not params.get("state") or len(params.getlist("state")) != 1:
+            raise APIError("oauth_invalid_state", 400)
+        flow = db.scalar(delete(OidcFlow).where(
+            OidcFlow.state_hash == digest(browser + params["state"])).returning(OidcFlow))
+        db.commit()  # Even a cancelled or unsuccessful callback consumes the request.
+        if not flow or now() - utc(flow.started_at) > timedelta(minutes=10):
+            raise APIError("oauth_invalid_state", 400)
+
+        def back(key, value):
+            target = flow.return_to
+            return RedirectResponse(dashboard + target + ("&" if "?" in target else "?") +
+                                    urlencode({key: value}), status_code=303)
+
+        def failed(cancelled=False):
+            if flow.session_hash:
+                return back("reauth_error", "reauthentication_cancelled" if cancelled else "reauthentication_failed")
+            error = "oauth_cancelled" if cancelled else "oauth_failed"
+            return RedirectResponse(dashboard + "/login?" + urlencode({"error":error, "returnTo":flow.return_to}), status_code=303)
+
+        if (len(params.multi_items()) != len(params) or params.get("iss") != oidc.ISSUER
+                or not app.state.oidc_secret or ("code" in params and "error" in params)):
+            return failed()
+        if "error" in params or not params.get("code"):
+            return failed(params.get("error") == "access_denied")
         try:
-            grant = await client.authorize_access_token(request)
-            if provider == "google":
-                info = grant.get("userinfo")
-                if not isinstance(info, dict) or not info.get("sub"):
-                    raise APIError("oauth_invalid_identity",400)
-                subject,name = str(info["sub"]),info.get("name","Reader")
-            else:
-                response = await client.get("user",token=grant,headers={"Accept":"application/vnd.github+json"})
-                response.raise_for_status()
-                info = response.json()
-                if not isinstance(info, dict) or not isinstance(info.get("id"),int):
-                    raise APIError("oauth_invalid_identity",400)
-                subject,name = str(info["id"]),info.get("name") or info.get("login") or "Reader"
-        except (OAuthError,httpx.HTTPError,ValueError,APIError) as failure:
-            await clear_provider_state()
-            if flow.get("reauth_user_id"):
-                return reauth_redirect("reauth_error","reauthentication_failed")
-            if not flow.get("link_user_id"):
-                return login_recovery("oauth_cancelled" if isinstance(failure,OAuthError) and failure.error=="access_denied" else "oauth_failed")
-            raise APIError("oauth_failed",400) from None
-        link_user_id = flow["link_user_id"]
-        authenticated_at = None
-        verified_user = None
-        if flow.get("reauth_user_id"):
+            subject, label, authenticated = await oidc.exchange(api_origin, params["code"], flow, app.state.oidc_secret)
+        except (AuthlibBaseError, httpx.HTTPError, ValueError, KeyError, TypeError, OverflowError):
+            return failed()
+
+        if flow.session_hash:
             try:
-                current,_,web = authenticate(request,db,web_only=True)
+                current, _, web = authenticate(request, db, web_only=True)
             except APIError:
-                return reauth_redirect("reauth_error","reauthentication_session_changed")
-            if current.id != flow["reauth_user_id"] or web.token_hash != flow["session_hash"]:
-                return reauth_redirect("reauth_error","reauthentication_session_changed")
-            verified_user = lock_user(db,current.id)
-            identity = db.scalar(select(Identity).where(Identity.user_id==current.id,Identity.provider==provider,Identity.subject==subject))
-            if not identity:
-                return reauth_redirect("reauth_error","reauthentication_identity_mismatch")
-        if link_user_id:
-            current,_,web = authenticate(request,db,web_only=True)
-            require_recent_auth(web)
-            if current.id != link_user_id or web.token_hash != flow.get("session_hash"):
-                raise APIError("identity_link_session_changed",403)
-            authenticated_at = web.authenticated_at
-            lock_user(db,current.id)
-        try:
-            if verified_user or link_user_id:
-                # Consume the exact session atomically. A prior existence SELECT
-                # alone can race with logout and resurrect a revoked session.
-                consumed = db.execute(delete(WebSession).where(WebSession.token_hash==flow["session_hash"],WebSession.user_id==current.id)
-                                      .returning(WebSession.expires_at)).scalar_one_or_none()
-                if consumed is None or utc(consumed) <= now():
-                    if verified_user:
-                        return reauth_redirect("reauth_error","reauthentication_session_changed")
-                    raise APIError("identity_link_session_changed",403)
-                if link_user_id:
-                    # Both User and session writes may have waited on other transactions.
-                    require_recent_auth(web)
-            user = verified_user or identify(db,provider,subject,name,link_user_id)
-            old_secret = request.cookies.get(COOKIE)
-            if old_secret and not (verified_user or link_user_id):
-                db.execute(delete(WebSession).where(WebSession.token_hash == digest(old_secret)))
-            secret,session = issue_web_session(db,user.id)
-            if link_user_id:
-                session.authenticated_at = authenticated_at
-                require_recent_auth(web)
-            db.commit()
-        except IntegrityError:
-            db.rollback()
-            raise APIError("identity_conflict",409) from None
-        return_to = flow["return_to"]
-        response = reauth_redirect("reauthenticated","1") if verified_user else RedirectResponse(dashboard+return_to,status_code=303)
-        response.set_cookie(COOKIE,secret,max_age=7*86400,httponly=True,secure=production,samesite="lax",path="/")
+                return back("reauth_error", "reauthentication_session_changed")
+            if web.token_hash != flow.session_hash:
+                return back("reauth_error", "reauthentication_session_changed")
+            user = lock_user(db, current.id)
+            if not db.scalar(select(Identity).where(Identity.user_id == user.id, Identity.provider == oidc.PROVIDER,
+                                                    Identity.subject == subject)):
+                return back("reauth_error", "reauthentication_identity_mismatch")
+            # A concurrent logout must win even if it committed after the lookup.
+            consumed = db.scalar(delete(WebSession).where(
+                WebSession.token_hash == flow.session_hash, WebSession.user_id == user.id).returning(WebSession.expires_at))
+            if not consumed or utc(consumed) <= now():
+                return back("reauth_error", "reauthentication_session_changed")
+        else:
+            try:
+                user = identify(db, oidc.PROVIDER, subject, label)
+            except IntegrityError:
+                db.rollback()
+                return failed()
+            old = request.cookies.get(app.state.cookie)
+            if old:
+                db.execute(delete(WebSession).where(WebSession.token_hash == digest(old)))
+        user.display_name = label
+        secret, session = issue_web_session(db, user.id)
+        # SSO may be hours old: exchanging a code must not reset the step-up clock.
+        session.authenticated_at = authenticated
+        db.commit()
+        response = back("reauthenticated", "1") if flow.session_hash else RedirectResponse(dashboard + flow.return_to, status_code=303)
+        response.set_cookie(app.state.cookie, secret, max_age=7*86400, httponly=True, secure=production, samesite="lax", path="/")
         return response
 
     @app.post(PREFIX+"/auth/logout")
@@ -312,7 +268,8 @@ def create_app(database_url=None, mediawiki=None):
         db.delete(web)
         db.commit()
         response = JSONResponse({"logged_out":True})
-        response.delete_cookie(COOKIE,path="/")
+        request.session.clear()
+        response.delete_cookie(app.state.cookie, path="/", secure=production, httponly=True, samesite="lax")
         return response
 
     @app.get(PREFIX+"/me")
@@ -393,40 +350,6 @@ def create_app(database_url=None, mediawiki=None):
         link.exchanged = True
         db.commit()
         return {"token":secret,"user_id":user.id,"device_id":device.id,"recording_epoch":user.recording_epoch,"display_name":user.display_name}
-
-    @app.get(PREFIX+"/me/identities")
-    def identities(request: Request,db=Depends(db_session)):
-        user,_,_ = authenticate(request,db,web_only=True)
-        return {"items":[{"provider":i.provider,"linked_at":utc(i.linked_at).isoformat()} for i in db.scalars(select(Identity).where(Identity.user_id == user.id))]}
-
-    @app.post(PREFIX+"/me/identities/{provider}/link")
-    def link_identity(provider,request: Request,db=Depends(db_session)):
-        user,_,web = authenticate(request,db,web_only=True)
-        require_recent_auth(web)
-        if provider not in ("google","github") or not oauth.create_client(provider):
-            raise APIError("provider_not_configured",503)
-        user = lock_user(db,user.id)
-        if db.scalar(select(Identity).where(Identity.user_id == user.id,Identity.provider == provider)):
-            raise APIError("provider_already_linked",409)
-        nonce = token()
-        request.session["link_intent"] = {"user_id":user.id,"provider":provider,"nonce":nonce,"created_at":time.time()}
-        return {"authorization_url":api_origin+PREFIX+f"/auth/{provider}/start?link="+nonce}
-
-    @app.delete(PREFIX+"/me/identities/{provider}")
-    def unlink_identity(provider,request: Request,db=Depends(db_session)):
-        user,_,web = authenticate(request,db,web_only=True)
-        require_recent_auth(web)
-        lock_user(db,user.id)
-        items = list(db.scalars(select(Identity).where(Identity.user_id == user.id)))
-        matches = [i for i in items if i.provider == provider]
-        if not matches:
-            raise APIError("identity_not_found",404)
-        if len(matches)==len(items):
-            raise APIError("last_identity",409)
-        for identity in matches:
-            db.delete(identity)
-        db.commit()
-        return {"unlinked":True}
 
     @app.get(PREFIX+"/me/devices")
     def devices(request: Request,db=Depends(db_session)):
@@ -648,7 +571,8 @@ def create_app(database_url=None, mediawiki=None):
         db.delete(user)
         db.commit()
         response = JSONResponse({"deleted":True})
-        response.delete_cookie(COOKIE,path="/")
+        request.session.clear()
+        response.delete_cookie(app.state.cookie, path="/", secure=production, httponly=True, samesite="lax")
         return response
 
     @app.get(PREFIX+"/profiles/{user_id}")

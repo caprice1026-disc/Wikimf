@@ -1,5 +1,3 @@
-from urllib.parse import parse_qs, urlsplit
-
 import pytest
 from fastapi.testclient import TestClient
 
@@ -18,9 +16,8 @@ def production(monkeypatch):
     monkeypatch.setenv("API_ORIGIN", ORIGIN)
     monkeypatch.setenv("DASHBOARD_ORIGIN", ORIGIN)
     monkeypatch.setenv("SESSION_SECRET", "test-session-" * 4)
-    for provider in ("GOOGLE", "GITHUB"):
-        monkeypatch.setenv(provider + "_CLIENT_ID", "test-id")
-        monkeypatch.setenv(provider + "_CLIENT_SECRET", "test-only")
+    monkeypatch.delenv("OIDC_CLIENT_SECRET_FILE", raising=False)
+    monkeypatch.setenv("OIDC_CLIENT_SECRET", "dedicated-secret")
 
 
 @pytest.mark.parametrize("key,value,message", [
@@ -30,10 +27,8 @@ def production(monkeypatch):
     ("API_ORIGIN", ORIGIN + "/api/v1", "HTTPS"),
     ("DASHBOARD_ORIGIN", ORIGIN + "?redirect=/", "HTTPS"),
     ("DASHBOARD_ORIGIN", "https://user@example.org", "HTTPS"),
-    ("GOOGLE_CLIENT_ID", "", "GOOGLE_CLIENT_ID"),
-    ("GOOGLE_CLIENT_SECRET", "  ", "GOOGLE_CLIENT_SECRET"),
-    ("GITHUB_CLIENT_ID", "", "GITHUB_CLIENT_ID"),
-    ("GITHUB_CLIENT_SECRET", "", "GITHUB_CLIENT_SECRET"),
+    ("OIDC_CLIENT_SECRET", "  ", "OIDC_CLIENT_SECRET"),
+    ("OIDC_CLIENT_SECRET", "test-session-" * 4, "independent"),
     ("SESSION_SECRET", "short", "SESSION_SECRET"),
     ("SESSION_SECRET", "fake-test-password-for-unit-tests", "SESSION_SECRET"),
     ("LAN_TEST_MODE", "1", "LAN"),
@@ -56,11 +51,6 @@ def test_production_routes_and_oauth_start(production):
         for path in ("/docs", "/redoc", "/openapi.json", "/lan-login"):
             assert client.get(path).status_code == 404
         assert client.get("/api/v1/config").json()["dashboard_url"] == ORIGIN
-        response = client.get("/api/v1/auth/github/start")
-        assert response.status_code in (302, 307)
-        target = urlsplit(response.headers["location"])
-        assert target.hostname == "github.com"
-        assert parse_qs(target.query)["redirect_uri"] == [ORIGIN + "/api/v1/auth/github/callback"]
-        cookie = response.headers["set-cookie"].lower()
-        assert "secure" in cookie and "httponly" in cookie and "samesite=lax" in cookie
-        assert response.headers["cache-control"] == "no-store"
+        assert client.get("/api/v1/auth/github/start").status_code == 404
+        assert client.get("/api/v1/auth/google/start").status_code == 404
+        assert app.state.cookie == "__Host-wikimf_session"

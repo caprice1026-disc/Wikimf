@@ -1,9 +1,7 @@
 import hashlib
-import os
 import secrets
 from datetime import timedelta
 
-from authlib.integrations.starlette_client import OAuth
 from sqlalchemy import select
 
 from .articles import APIError
@@ -44,21 +42,11 @@ def issue_web_session(db, user_id):
     return secret, session
 
 
-def identify(db, provider, subject, display_name, link_user_id=None):
-    linked_user = None
-    if link_user_id:
-        # Serialize explicit links before checking the provider's existing identity.
-        linked_user = db.scalar(select(User).where(User.id == link_user_id).with_for_update().execution_options(populate_existing=True))
-        if linked_user is None:
-            raise APIError("authentication_required", 401)
+def identify(db, provider, subject, display_name):
     identity = db.scalar(select(Identity).where(Identity.provider == provider, Identity.subject == subject))
     if identity:
-        if link_user_id and identity.user_id != link_user_id:
-            raise APIError("identity_already_linked", 409)
         return db.get(User, identity.user_id)
-    if linked_user and db.scalar(select(Identity).where(Identity.user_id == linked_user.id, Identity.provider == provider)):
-        raise APIError("provider_already_linked", 409)
-    user = linked_user if linked_user else User(display_name=display_name[:100] or "Reader")
+    user = User(display_name=display_name[:100] or "Reader")
     db.add(user)
     db.flush()
     db.add(Identity(user_id=user.id, provider=provider, subject=subject))
@@ -79,7 +67,7 @@ def authenticate(request, db, *, web_only=False, scope="reading:read"):
             raise APIError("insufficient_scope", 403)
         user_id = device.user_id
     else:
-        secret = request.cookies.get(COOKIE)
+        secret = request.cookies.get(request.app.state.cookie)
         web = db.get(WebSession, digest(secret)) if secret else None
         if not web or utc(web.expires_at) <= now():
             raise APIError("authentication_required", 401)
@@ -92,16 +80,3 @@ def authenticate(request, db, *, web_only=False, scope="reading:read"):
     if not user:
         raise APIError("authentication_required", 401)
     return user, device, web
-
-
-def configure_oauth():
-    oauth = OAuth()
-    if os.getenv("GOOGLE_CLIENT_ID") and os.getenv("GOOGLE_CLIENT_SECRET"):
-        oauth.register("google", client_id=os.environ["GOOGLE_CLIENT_ID"], client_secret=os.environ["GOOGLE_CLIENT_SECRET"],
-                       server_metadata_url="https://accounts.google.com/.well-known/openid-configuration",
-                       client_kwargs={"scope": "openid profile", "code_challenge_method": "S256"})
-    if os.getenv("GITHUB_CLIENT_ID") and os.getenv("GITHUB_CLIENT_SECRET"):
-        oauth.register("github", client_id=os.environ["GITHUB_CLIENT_ID"], client_secret=os.environ["GITHUB_CLIENT_SECRET"],
-                       authorize_url="https://github.com/login/oauth/authorize", access_token_url="https://github.com/login/oauth/access_token",
-                       api_base_url="https://api.github.com/", client_kwargs={"scope": "read:user", "code_challenge_method": "S256"})
-    return oauth

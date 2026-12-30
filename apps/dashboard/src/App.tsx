@@ -150,28 +150,29 @@ function LoginPage() {
   const returnTo = params.get('returnTo') || '/app';
   const allowedReturn = safeLoginReturn(returnTo);
   const error = params.get('error');
+  const lan = import.meta.env.VITE_LAN_TEST_MODE === '1';
   if (user.data && !error) return <Navigate to={allowedReturn} replace />;
   return (
     <BasicShell>
       <section className="login-panel">
         <img className="login-art" src={journal} width="1536" height="1024" alt="" />
         <h1>続きは、あなたのページで。</h1>
-        <p>
-          Google または GitHub でログインしてください。
-          <br />
-          Wikipedia のアカウントは必要ありません。
-        </p>
-        <div className="login-buttons">
-          {['google', 'github'].map((provider) => (
+        {lan ? (
+          <a className="button login-button" href="/lan-login">検証ユーザーでログイン</a>
+        ) : (
+          <>
+            <p>YurufuwaSystem の共通アカウントを使います。次の画面で Google または GitHub を選べます。</p>
             <a
-              className="button secondary"
-              href={apiUrl(`/auth/${provider}/start?return_to=${encodeURIComponent(allowedReturn)}`)}
-              key={provider}
+              className="button login-button"
+              href={apiUrl(`/auth/oidc/start?return_to=${encodeURIComponent(allowedReturn)}`)}
             >
-              {provider === 'google' ? 'Google' : 'GitHub'} で続ける <span aria-hidden="true">↗</span>
+              共通アカウントでログイン <span aria-hidden="true">↗</span>
             </a>
-          ))}
-        </div>
+            <p className="muted small">
+              初めての方は共通のユーザー ID を作成します。すでにお持ちの方は、登録時と同じ方法でログインしてください。
+            </p>
+          </>
+        )}
         {error && (
           <p role="alert" className="error-notice">
             {error === 'oauth_cancelled'
@@ -184,10 +185,6 @@ function LoginPage() {
             現在のログインで続ける
           </Link>
         )}
-        <p className="muted small">
-          すでに別のログイン方法を使っている場合は、その方法でログインしてから Account
-          で追加してください。メールアドレスが同じでも、自動で結合しません。
-        </p>
         <p className="privacy-note">
           <Icon name="lock" />
           クラウドへの記録と公開は、ログイン後に選べます。

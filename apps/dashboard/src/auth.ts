@@ -11,7 +11,7 @@ export function useSession() {
   const user = useResource<User>(needsAuth ? '/me' : null);
   const privacy = useResource<Privacy>(user.data && pathname !== '/login' ? '/me/privacy' : null);
   const [savingPrivacy, setSavingPrivacy] = useState(false);
-  const displayName = privacy.data?.display_name ?? user.data?.display_name ?? '';
+  const displayName = user.data?.display_name ?? '';
   const collectionEnabled = privacy.data?.collection_enabled ?? user.data?.collection_enabled;
 
   function refresh() {
@@ -30,7 +30,7 @@ export function useSession() {
     return () => window.removeEventListener('wikimf:auth-expired', expired);
   }, []);
 
-  // Both forms write the same profile, even if the reader switches tabs mid-save.
+  // Keep a pending save locked if the reader switches tabs mid-request.
   async function savePrivacy(changes: Partial<Privacy>) {
     setSavingPrivacy(true);
     try {

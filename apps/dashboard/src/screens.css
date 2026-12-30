@@ -488,9 +488,6 @@ progress::-moz-progress-bar {
   inset-inline: 12px;
   background: var(--accent);
 }
-.profile-form {
-  align-items: flex-end;
-}
 .privacy-form fieldset {
   border: 0;
   padding: 0;
@@ -513,9 +510,6 @@ progress::-moz-progress-bar {
 .unsaved {
   font-size: 0.875rem;
   color: var(--muted);
-}
-.profile-form .field {
-  flex: 1 1 12rem;
 }
 .management-row,
 .toggle-row {
@@ -760,20 +754,10 @@ progress::-moz-progress-bar {
 .login-panel .privacy-note svg {
   margin-top: 0.1875rem;
 }
-.login-buttons {
+.login-panel .login-button {
   margin: 1.5rem 0;
-  display: grid;
-  gap: 0.75rem;
-}
-.login-buttons .button {
+  width: 100%;
   min-height: 50px;
-}
-.login-buttons .button:first-child {
-  background: var(--accent);
-  color: var(--on-accent);
-}
-.login-buttons .button:first-child:hover {
-  background: var(--accent-hover);
 }
 .public-profile h2 {
   margin-top: 1.5rem;
