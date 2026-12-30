@@ -63,7 +63,11 @@ function PrivacyForm({ saved }: { saved: Privacy }) {
               収集するのは記事 ID、表示状況、時間などの読書記録です。本文全文、入力内容、Wikipedia
               以外の閲覧履歴は収集しません。
               <br />
-              <small>同意文書: privacy-v1</small>
+              <small>
+                <a href="/privacy" target="_blank" rel="noopener noreferrer">
+                  プライバシーポリシー（privacy-v1・別タブで開く）
+                </a>
+              </small>
             </p>
           </div>
           <TimezoneSelect value={draft.timezone} onChange={(value) => update('timezone', value)} />

@@ -443,10 +443,16 @@ async function checkEmptyJournal() {
 }
 
 async function checkLoginAndRedirects() {
+  const policy = page.getByRole('link', { name: 'プライバシーポリシー', exact: true });
   await page.goto(`${base}/`);
   await capture('landing-desktop');
+  await policy.click();
+  await page.getByRole('heading', { name: 'プライバシーポリシー', level: 1 }).waitFor();
+  assert.equal(new URL(page.url()).pathname, '/privacy');
+  assert.ok(await page.locator('#delete').getByRole('link', { name: 'Privacy & data' }).isVisible());
   await page.goto(`${base}/app`);
   await page.getByRole('heading', { name: '続きは、あなたのページで。' }).waitFor();
+  assert.equal(await policy.getAttribute('href'), '/privacy');
   await capture('login-desktop');
   assert.ok(await page.getByRole('link', { name: /Google で続ける/ }).getAttribute('href'));
   const loginStart = requests.length;

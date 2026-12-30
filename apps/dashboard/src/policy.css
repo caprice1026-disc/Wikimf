@@ -1,0 +1,49 @@
+@import './styles.css';
+
+:root { scroll-padding-block: 1.5rem; }
+body {
+  max-width: 49rem;
+  padding: 0 clamp(1.25rem, 5vw, 3rem);
+  margin: auto;
+  line-height: 1.95;
+}
+header, footer, .brand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .6rem;
+}
+header, footer { padding-block: 1.5rem; font-size: .875rem; }
+.brand { color: var(--text); font-size: 1.625rem; font-weight: 650; letter-spacing: -.05em; }
+.date { color: var(--muted); font-size: .8125rem; margin: 2rem 0 .6rem; }
+h1 { font-size: clamp(1.35rem, 6.2vw, 2.25rem); }
+.lead { font-size: 1.0625rem; font-weight: 550; margin-top: 1.3rem; }
+nav {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
+  margin-top: 1.75rem;
+  padding: .875rem 1.25rem;
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+nav a { padding-block: .45rem; font-weight: 550; }
+section { padding-block: 2rem; border-bottom: 1px solid var(--line); }
+h2 { font-size: 1.3rem; margin-bottom: .8rem; }
+h3 { color: var(--accent); margin: 1.4rem 0 .35rem; }
+section a { text-decoration: underline; text-underline-offset: .2em; }
+ul { padding-left: 1.3rem; }
+li + li { margin-top: .8rem; }
+li::marker { color: var(--accent); }
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #101512;
+    --surface: #191f1b;
+    --text: #e7eee8;
+    --muted: #becac1;
+    --accent: #93dbb7;
+    --accent-hover: #b0f3cd;
+    --line: #37483e;
+  }
+}

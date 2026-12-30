@@ -77,7 +77,10 @@ export function BasicShell({ children }: { children: ReactNode }) {
         </div>
       </header>
       <main>{children}</main>
-      <footer>wikimf は Wikipedia・Wikimedia Foundation とは独立した非公式サービスです。</footer>
+      <footer>
+        <a href="/privacy">プライバシーポリシー</a>
+        <p>wikimf は Wikipedia・Wikimedia Foundation とは独立した非公式サービスです。</p>
+      </footer>
     </div>
   );
 }

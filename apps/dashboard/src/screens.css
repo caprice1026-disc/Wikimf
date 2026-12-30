@@ -658,6 +658,14 @@ progress::-moz-progress-bar {
   font-size: 0.8125rem;
   padding: 2.5rem 0;
 }
+.basic-shell > footer a {
+  display: inline-block;
+  margin-bottom: 0.5rem;
+  padding: 0.5rem;
+  font-size: 0.875rem;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
 .basic-shell .theme-toggle {
   background: var(--surface);
   border: 1px solid var(--line);

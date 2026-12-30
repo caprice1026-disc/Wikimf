@@ -29,6 +29,10 @@ ctx.load_cert_chain('/tls/origin.pem', '/tls/origin.key')
 with httpx.Client(base_url='https://127.0.0.1', headers=headers, verify=ctx, trust_env=False) as client:
     html = client.get('/').text
     assert '<div id="root">' in html and client.get('/app/settings/privacy').text == html
+    policy = client.get('/privacy')
+    assert policy.status_code == 200 and policy.headers['content-type'].startswith('text/html')
+    assert 'privacy-v1' in policy.text and '/app/settings/privacy' in policy.text
+    assert 'id="delete"' in policy.text and 'id="contact"' in policy.text
     assets = re.findall(r'(?:href|src)="(/assets/[^"]+)"', html)
     assert any(path.endswith('.js') for path in assets)
     for path in assets:

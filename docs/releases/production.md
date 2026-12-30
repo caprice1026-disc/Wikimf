@@ -67,6 +67,8 @@ sha256sum dashboard.tar.gz compose.prod.yaml deploy/init-app.sql deploy/wikimf.n
    - `https://wikimf.yurufuwasystem.dev/api/v1/auth/google/callback`
    - `https://wikimf.yurufuwasystem.dev/api/v1/auth/github/callback`
 
+   プライバシーポリシーの登録先は `https://wikimf.yurufuwasystem.dev/privacy`。トップ、ログイン、Privacy & data から同じ静的文書へ移動できる。一般公開前に、運営者の表記、問い合わせ先、バックアップの保持と削除の運用が実態と一致するか確認する。公開後にログアウトしたブラウザでも本文が読めることを確認する。
+
 4. `127.0.0.1:18080` と `172.30.64.0/28` が空いているか確認する。経路が重なるときは `WIKIMF_NET_PREFIX` に空き範囲の先頭3オクテットを指定する。Docker ゲートウェイと Uvicorn が信頼するアドレスが同時に変わる。転送ヘッダーの信頼先を全員に広げない。[Uvicorn の転送設定](https://uvicorn.dev/settings/)
 
 版別ディレクトリで次を実行する。どの版でも Compose のプロジェクト名を `wikimf-prod` に固定し、同じ DB ボリュームを参照する。通常の `config` は秘密値を展開するため `--quiet` を付ける。
