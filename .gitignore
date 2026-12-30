@@ -11,7 +11,14 @@ node_modules/
 local.properties
 *.jks
 *.keystore
-.env.local
+.env.*
+!.env.example
+!.env.production.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.dump
 __pycache__/
 *.py[codz]
 *$py.class
@@ -218,6 +225,3 @@ cython_debug/
 marimo/_static/
 marimo/_lsp/
 __marimo__/
-
-# LAN-only secrets
-.env.lan

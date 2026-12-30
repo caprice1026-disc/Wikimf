@@ -30,18 +30,41 @@ from .projection import achievements, replay, stamp, stats
 PREFIX = "/api/v1"
 
 
+def _check_production_config(api_origin, dashboard, url):
+    if os.getenv("LAN_TEST_MODE"):
+        raise RuntimeError("production must not enable LAN test authentication")
+    for origin in (api_origin, dashboard):
+        try:
+            parsed = urlsplit(origin)
+            valid = (parsed.scheme == "https" and parsed.hostname and parsed.username is None
+                     and parsed.port != 0 and not parsed.netloc.endswith(":")
+                     and origin == "https://" + parsed.netloc and "\\" not in origin
+                     and not any(c.isspace() or ord(c) < 32 for c in origin))
+        except ValueError:
+            valid = False
+        if not valid:
+            raise RuntimeError("production requires HTTPS origins without credentials, paths or queries")
+    if url.get_backend_name() != "postgresql" or len((url.password or "").strip()) < 16:
+        raise RuntimeError("production requires PostgreSQL with a password of at least 16 characters")
+    secret = os.getenv("SESSION_SECRET", "")
+    if len(secret.strip()) < 32 or secret == url.password:
+        raise RuntimeError("production requires an independent SESSION_SECRET of at least 32 characters")
+    # Both login and identity linking offer both providers in the public Dashboard.
+    for provider in ("GOOGLE", "GITHUB"):
+        if not all(os.getenv(f"{provider}_CLIENT_{key}", "").strip() for key in ("ID", "SECRET")):
+            raise RuntimeError(f"production requires {provider}_CLIENT_ID and {provider}_CLIENT_SECRET")
+
+
 def create_app(database_url=None, mediawiki=None):
-    app = FastAPI(title="wikimf",version="0.1.0")
+    production = os.getenv("ENVIRONMENT", "development") == "production"
+    app = FastAPI(title="wikimf",version="0.1.0",openapi_url=None if production else "/openapi.json")
     engine, factory = database(database_url)
     app.state.engine, app.state.sessions = engine, factory
     app.state.mediawiki = mediawiki or MediaWikiClient(os.getenv("WIKIMEDIA_USER_AGENT", "wikimf/0.1 (https://github.com/caprice1026-disc/Wikimf)"))
-    production = os.getenv("ENVIRONMENT", "development") == "production"
-    if production and os.getenv("LAN_TEST_MODE"):
-        raise RuntimeError("production must not enable LAN test authentication")
     api_origin = os.getenv("API_ORIGIN", "http://localhost:8000").rstrip("/")
     dashboard = os.getenv("DASHBOARD_ORIGIN", "http://localhost:5173").rstrip("/")
-    if production and (not api_origin.startswith("https://") or not dashboard.startswith("https://") or not os.getenv("SESSION_SECRET") or engine.dialect.name != "postgresql"):
-        raise RuntimeError("production requires HTTPS origins, SESSION_SECRET and PostgreSQL")
+    if production:
+        _check_production_config(api_origin, dashboard, engine.url)
     oauth = configure_oauth()
     app.state.oauth = oauth
     app.add_middleware(SessionMiddleware,secret_key=os.getenv("SESSION_SECRET") or token(),session_cookie="wikimf_oauth",max_age=600,same_site="lax",https_only=production)
