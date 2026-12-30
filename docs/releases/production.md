@@ -1,4 +1,4 @@
-# Wikimf の Web 公開手順と CI/CD 案
+# Wikimf の Web 公開手順と CI/CD
 
 対象は `https://wikimf.yurufuwasystem.dev`。この文書と設定ファイルを追加した時点ではサーバーは更新されない。公開する版を決めてから「初回の配備」に進む。DNS、OAuth、証明書、秘密情報の設定は手元の検査では変更しない。
 
@@ -17,40 +17,24 @@ Dashboard は `VITE_API_BASE_URL=/api/v1`、`VITE_LAN_TEST_MODE=0` か両方未�
 
 `PASS: client certificate, SPA, API, GitHub redirect` を確認する。外部の OAuth 画面には進まない。検査用 DB、コンテナ、ネットワーク、証明書は終了時に破棄する。既にビルドしたイメージを `--image` で渡すとその版を検査して保持する。実際のホストでの転送元 IP、Cloudflare、OAuth の本人確認、実機同期は別途確認が必要。
 
-## リポジトリと配布方法の提案
+## リポジトリと配布方法
 
 **既存リポジトリの main と Web 専用タグを使う。** API、Dashboard、端末アプリ、API 契約を同じコミットで照合できる。通常は短期ブランチで修正し、プルリクエスト（PR）で確認して main に統合する。Web の公開候補には `web-v0.1.0` などのタグを付ける。既存の `v0.1.5-lan.1` と分離し、公開済みタグは付け替えない。複数の旧版に同時に修正を配るときだけ `release/0.1` などを用意する。サーバーの管理担当とコードの編集権限を分ける必要が生じたら、配備手順だけを非公開の別リポジトリに分ける。
 
 ### 1. PR と main の自動検査
 
-既存の `.github/workflows/ci.yml` は API、共通計測と拡張、Dashboard、Android、LAN を検査する。次の案はまだ有効化していない。既存の `dashboard` ジョブの通常ビルド後に次のステップを追加できる。既存の作業ディレクトリ指定をルートに戻すのを忘れない。
+[Validate MVP](../../.github/workflows/ci.yml) は API、共通計測と拡張、Dashboard、Android、LAN を検査する。dashboard ジョブでは通常ビルドに続き、リポジトリ直下で `python3 scripts/verify_production.py` を実行する。PR、main、既存の LAN 用ブランチで実行し、権限は `contents: read` に限定する。本番の認証情報やサーバー上のランナーは使用しない。
 
-```yaml
-- name: Verify production Web stack
-  working-directory: .
-  run: python3 scripts/verify_production.py
-```
+### 2. Web 版の配布物を作る
 
-GitHub の Settings → Rules → Rulesets で main に PR と必須チェックを設定する。CI の権限は `contents: read` で開始し、外部からの PR に本番の秘密値を渡さない。公開リポジトリなのでサーバーを PR 用ランナーとして登録しない。外部 Action は確認済みの完全なコミット SHA に固定する。[GitHub Actions の安全な利用](https://docs.github.com/en/actions/reference/security/secure-use)
+[Package Web release](../../.github/workflows/web-release.yml) は本リポジトリに Web 用のタグを新規作成したときに起動する。通常の push、LAN、Android、Chrome のタグでは GHCR に登録しない。サーバーへのデプロイや GitHub Release の作成は行わない。
 
-### 2. 検査済みの候補を作る
+**初回のタグ作成前に** GitHub の Settings → Rules → Rulesets でタグ用のルールを作る。対象は `web-v*`、状態は Active。作成、更新、削除を制限し、配布を担当する管理者だけに例外を付与する。main にも PR と必須チェックの保護を推奨する。ワークフローが検出できるのは[対象の保護の有無](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#github-context)までなので、許可するユーザーと制限の内容も管理画面で確認する。[GitHub のルール設定](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository)
 
-新しい `.github/workflows/web-release.yml` を main に置き、最初は [workflow_dispatch](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch) で手動起動する。ブランチや任意文字列をシェルに渡さず、選択した実行対象が保護された `web-v*` タグであること、対象コミットが main の履歴にあり、その SHA の必須 CI がすべて成功済みであることを検査する。確認できなければ配布を止める。タグの作成者と更新・削除も Rulesets で制限する。
-
-GitHub 管理の Linux ランナーで、タグの同一コミットから Dashboard と API イメージを作る。次はビルドと検査の例。対象サーバーの CPU は amd64。公開処理は含まない。
-
-```sh
-set -eu
-image="ghcr.io/caprice1026-disc/wikimf-backend:sha-$GITHUB_SHA"
-npm --prefix apps/dashboard ci
-VITE_API_BASE_URL=/api/v1 VITE_LAN_TEST_MODE=0 npm --prefix apps/dashboard run build
-docker build --platform linux/amd64 -t "$image" -f apps/backend/Dockerfile .
-python3 scripts/verify_production.py --image "$image"
-tar -czf dashboard.tar.gz -C apps/dashboard/dist .
-sha256sum dashboard.tar.gz compose.prod.yaml deploy/init-app.sql deploy/wikimf.nginx.conf > SHA256SUMS
-```
-
-検査したイメージをそのまま GitHub Container Registry（GHCR）へ送る。タグ用ジョブにだけ `packages: write` を許可し、`GITHUB_TOKEN` で認証する。公開後のイメージを一意に指定する `ghcr.io/caprice1026-disc/wikimf-backend@sha256:…` とコミット SHA、Dashboard、Compose、deploy の2ファイル、SHA256SUMS を同じ候補として保存する。後から main をビルドし直さない。GitHub Release に添付する場合の `contents: write` はそのジョブだけに限定する。[GHCR への配布](https://docs.github.com/en/actions/tutorials/publish-packages/publish-docker-images)
+1. main で Validate MVP が成功したコミットを選ぶ。公開候補を作る時点で、その SHA に `web-v0.1.0` 形式のタグを付けて push する。版番号は先頭に余分なゼロを付けない。
+2. Actions はタグの保護と形式、main の履歴にあるコミットか、同じ SHA に対する main の最新 CI が成功したかを確認する。CI の完了待ちで失敗した場合は、成功後に同じ実行を再試行する。
+3. タグが指すコードから Dashboard と linux/amd64 用の API イメージを作り、そのイメージを `scripts/verify_production.py --image` で検査する。検査後に同じイメージを `ghcr.io/caprice1026-disc/wikimf-backend` に Web タグと `sha-<コミットSHA>` の2つの名前で登録する。`packages: write` はタグ用のジョブだけで使う。[GHCR への登録手順](https://docs.github.com/en/actions/tutorials/publish-packages/publish-docker-images)
+4. 成功した実行の Artifacts から `wikimf-web-v0.1.0` などの配布物を取得し、展開先で `sha256sum -c SHA256SUMS` を実行する。`release.txt` に記載されたタグ、コミット SHA、イメージの digest を実行結果と照合する。API は `@sha256:…` 付きの値を使う。Dashboard のアーカイブ、Compose ファイル、deploy 以下の2ファイルも同じ実行のものを使う。Actions の保持期間は30日に設定しているので、配備する版は保管しておく。
 
 ### 3. 承認してからサーバー側で取得する
 
