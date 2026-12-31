@@ -33,6 +33,14 @@ class LanUrlPolicyTest {
         if (BuildConfig.ALLOW_LAN_HTTP) {
             assertFalse(BuildConfig.DEBUG)
             assertEquals(if (BuildConfig.BUILD_TYPE == "lanLocal") "org.wikimf.reader.lan.local" else "org.wikimf.reader.lan", BuildConfig.APPLICATION_ID)
+            assertEquals("", BuildConfig.DEFAULT_API_URL)
+        } else {
+            assertEquals("https://wikimf.yurufuwasystem.dev/api/v1", BuildConfig.DEFAULT_API_URL)
+            assertEquals(BuildConfig.DEBUG, Api.validBase("http://10.0.2.2:8000/api/v1"))
+            if (!BuildConfig.DEBUG) {
+                assertEquals("org.wikimf.reader", BuildConfig.APPLICATION_ID)
+                assertEquals(BuildConfig.BUILD_TYPE == "staging", BuildConfig.VERSION_NAME.endsWith("-staging"))
+            }
         }
     }
 }

@@ -4,14 +4,16 @@
 <p id="article" hidden></p><a id="articleDetail" class="compact-link" target="_blank" rel="noopener" hidden>この記事の詳細・状態変更 ↗</a>
 <p id="counts" hidden></p><p id="expiryNotice" class="note expiry-warning" role="status" hidden></p><p id="pairing"></p><button id="pair">アカウントと連携</button>
 <section id="linkedControls" hidden>
-<label><input id="recording" type="checkbox">この端末の新しい記録</label>
-<label><input id="sendQueued" type="checkbox" checked>保存済みを自動で送信（記録停止中も）</label>
+<p class="note">記録をオンにすると、表示中の日英 Wikipedia の記事・読書時間・読んだ範囲を保存し、wikimf に送信します。Dashboard での収集への同意も必要です。</p>
+<label><input id="recording" type="checkbox">この端末の新しい記録と送信を許可</label>
+<label><input id="sendQueued" type="checkbox">記録停止中も保存済みを自動送信</label>
 <button id="sync" title="自動送信OFFでも、この操作時の未送信をまとめて送ります">今すぐ同期</button>
 <details id="dataOperations"><summary>破棄・連携解除</summary>
 <button id="discard" class="danger">保存済みの未送信を破棄</button>
 <button id="logout">同期して連携解除</button><button id="logoutDiscard" class="danger">未送信を破棄して連携解除</button>
 </details></section>
 <a id="dashboard" target="_blank" rel="noopener">Dashboard を開く ↗</a>
+<p class="note">共通ユーザーID（@ID）は作成後に変更できません。プロフィールで本人が変更できるのは表示名だけです。</p>
 <details id="help"><summary>計測・保存・送信の仕様</summary>
 <p id="expiryDetails" class="note" hidden></p>
 <p class="note">新しい記録と保存済みの送信は別の設定です。対象は前面の日英Wikipediaの記事。画面表示と操作から時間・範囲を推定し、理解度を測るものではありません。</p>

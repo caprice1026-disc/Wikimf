@@ -2,12 +2,15 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {homedir} from 'node:os';
 import {readFile,mkdir,writeFile} from 'node:fs/promises';
 const require=createRequire(import.meta.url);
-const {chromium}=require(resolve(process.env.WIKIMF_NODE_MODULES,'playwright'));
+const {chromium}=require(resolve(process.env.WIKIMF_NODE_MODULES || resolve(homedir(),'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules'),'playwright'));
 const browser=await chromium.launch({channel:'chrome',headless:true});
 const context=await browser.newContext({viewport:{width:360,height:900}});
 const output=new URL('../.browser-tests/',import.meta.url);await mkdir(output,{recursive:true});
+const screenshotPath=name=>fileURLToPath(new URL(name,output));
 const results=[];
 const state={linked:true,display_name:'Fixture account',recording:false,recording_enabled:false,sendQueued:false,queued:0,rejected:0,discarded:0,sync:'idle',pairing:null,current_article:null,dashboard_url:'https://dashboard.fixture'};
 async function pageFor(overrides={},options={}) {
@@ -47,7 +50,8 @@ try {
     for(const id of ['recording','sendQueued','sync','discard','logout','logoutDiscard'])assert.equal(await page.locator('#'+id).isVisible(),false,id);
     assert.equal(await page.locator('#pair').isVisible(),true);
     assert.equal(await page.locator('#article').isVisible(),false);
-    await page.screenshot({path:resolve('apps/extension/.browser-tests/popup-unlinked-current.png')});return page;
+    assert.match(await page.locator('main').innerText(),/共通ユーザーID（@ID）は作成後に変更できません。プロフィールで本人が変更できるのは表示名だけです。/);
+    await page.screenshot({path:screenshotPath('popup-unlinked-current.png')});return page;
   });
   await check('recording-setting-is-not-a-live-measurement-claim',async()=>{
     const page=await pageFor({recording:true,recording_enabled:true});
@@ -120,7 +124,7 @@ try {
     const page=await pageFor({queued:8,expiry:{near_count:3,expired_count:0,unknown_count:0,remaining_ms:7200000,clock_anomaly:false}});await page.setViewportSize({width:360,height:1000});
     await page.evaluate(()=>{document.documentElement.style.zoom='2';document.getElementById('help').open=true;});
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
-    await page.screenshot({path:resolve('apps/extension/.browser-tests/popup-zoom-current.png'),fullPage:true});return page;
+    await page.screenshot({path:screenshotPath('popup-zoom-current.png'),fullPage:true});return page;
   });
   await check('approaching-expiry-is-short-and-details-expansion-has-no-action',async()=>{
     const page=await pageFor({queued:4,expiry:{near_count:2,expired_count:0,unknown_count:0,remaining_ms:7200000,clock_anomaly:false}});
@@ -129,14 +133,14 @@ try {
     assert.equal(await page.locator('#expiryDetails').isVisible(),false);
     assert.equal(await page.locator('#sync').isVisible(),true);
     assert.equal(await page.locator('#dataOperations').evaluate(element=>element.open),false);
-    await page.screenshot({path:resolve('apps/extension/.browser-tests/expiry-near.png')});
+    await page.screenshot({path:screenshotPath('expiry-near.png')});
     const before=await page.evaluate(()=>structuredClone(globalThis.qa.state));
     await page.locator('#help>summary').click();
     assert.match(await page.locator('#expiryDetails').innerText(),/24時間以内: 2件/);
     assert.match(await page.locator('#expiryDetails').innerText(),/端末時刻.*目安/);
     assert.deepEqual(await page.evaluate(()=>globalThis.qa.state),before);
     assert.ok((await page.evaluate(()=>globalThis.qa.calls)).every(type=>['status','pair.poll'].includes(type)));
-    await page.screenshot({path:resolve('apps/extension/.browser-tests/expiry-near-details.png'),fullPage:true});return page;
+    await page.screenshot({path:screenshotPath('expiry-near-details.png'),fullPage:true});return page;
   });
   await check('empty-unlinked-and-far-future-expiry-do-not-add-a-warning',async()=>{
     let last;
@@ -153,7 +157,7 @@ try {
     assert.equal(await page.locator('#expiryNotice').isVisible(),false);
     await page.locator('#help>summary').click();const details=await page.locator('#expiryDetails').innerText();
     assert.match(details,/過ぎた記録: 2件/);assert.match(details,/確認できない記録: 1件/);assert.doesNotMatch(details,/最短|約\d/);
-    await page.screenshot({path:resolve('apps/extension/.browser-tests/expiry-expired-unknown.png'),fullPage:true});return page;
+    await page.screenshot({path:screenshotPath('expiry-expired-unknown.png'),fullPage:true});return page;
   });
   await check('clock-anomaly-is-unknown-and-exact-deadline-is-less-than-a-minute',async()=>{
     const page=await pageFor({queued:1,expiry:{near_count:0,expired_count:0,unknown_count:1,remaining_ms:null,clock_anomaly:true}});

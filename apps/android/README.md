@@ -2,7 +2,7 @@
 
 Kotlin/Compose reader for Japanese and English Wikipedia. The Wikipedia WebView remains mounted while Search or Account is shown. Local article navigation history and cloud recording each require a separate opt-in; guest navigation is available without linking. Google/GitHub login and destructive account operations open the Dashboard in a separate browser.
 
-Pinned toolchain: JDK 17, Gradle 8.9, Android Gradle Plugin 8.7.3, Kotlin 2.0.21, Android API 35, minSdk 26. These are reproducible adopted versions, not a claim that they are the latest release. `org.wikimf.reader` is a development application ID; publication and release signing require the operator's final identifier/key.
+Reader 0.1.7 (versionCode 11) uses JDK 17, Gradle 8.11.1, Android Gradle Plugin 8.10.1, Kotlin 2.0.21, SDK and target API 36, Build Tools 36.0.0 and minSdk 26. Keep `org.wikimf.reader` for in-place upgrades. Confirm ownership of this ID in Play Console before first submission.
 
 ```powershell
 python apps/android/bootstrap.py
@@ -29,13 +29,15 @@ Browser management links use the public `dashboard_url` returned by anonymous `G
 
 ## Emulator / ST checks
 
-Build and JVM checks alone do not prove WebView lifecycle or actual provider login. With an API 35 emulator/device connected, run:
+Build and JVM checks alone do not prove WebView lifecycle or actual provider login. Use a dedicated, unlinked API 36 emulator for these commands. The scheduling test runs a real WorkManager job and expects an empty, successful sync. After a pairing test, keep the local API running until the app observes the final revocation. Stopping the API while a device is still linked makes the job retry.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File apps/android/build.ps1 -Tasks connectedDebugAndroidTest
 # For a restricted desktop host where Gradle UTP cannot collect results:
 powershell -ExecutionPolicy Bypass -File apps/android/test-device.ps1
 ```
+
+For the separate in-place update test, preserve the old debug APK and its matching test APK first. Link a synthetic user, then run `RetainedStateRegressionTest` with `retention_stage=seed` and `verify`. Install both new APKs with `adb install -r` using the same signer and pass the original device ID, event ID and payload digest to `verify` and `sync`. For a local QA API on port 18080, use `10.0.2.2` or `adb -s <serial> reverse tcp:18080 tcp:18080` with `http://127.0.0.1:18080/api/v1`. Check one accepted event after replay, then revoke, relink and verify recording remains off. Remove the forwarding with `adb -s <serial> reverse --remove tcp:18080` after the test.
 
 Instrumentation checks real SQLite reopen/immutability/account isolation/deletion epoch and Keystore encryption. Privacy regressions migrate an actual v1 database and use an emulator loopback HTTP server to verify control-only traffic while OFF and resolve/batch replay after reconsent. They use a separate device-protected storage realm, preserving the actual Reader account. For the complete smoke test, install the debug APK, enter the real HTTPS `/api/v1` URL in Account, approve the displayed device code through Google and GitHub in a browser, return and confirm linking, enable Dashboard collection plus native cloud consent, and read an article actively for at least 30 seconds. Verify its owner, intervals, time and state in Dashboard. Repeat offline recovery, Account/Search/background pause, article/full deletion with a saved old queue, and unlink/re-link to a different account. Inspect only synthetic accounts and redact credentials from evidence. Real provider registration, HTTPS service reachability and final release signing remain operator prerequisites.
 
@@ -50,22 +52,36 @@ The second command exercises the real Compose management buttons against the loc
 
 Debug builds alone permit HTTP to `10.0.2.2`, `127.0.0.1` and `localhost` for local integration tests. Release builds require HTTPS. No arbitrary external cleartext API is accepted.
 
-## Signed release APK for one-device ST
+## Play build and verification
+
+Run these commands from the repository root with the signing environment unset. The resulting `apps/android/app/build/outputs/bundle/release/app-release.aab` is an unsigned verification artifact. The APK for inspecting the release manifest is `app/build/outputs/apk/release/app-release-unsigned.apk`.
+
+```powershell
+& ./apps/android/build.ps1 -Tasks @('testReleaseUnitTest','testStagingUnitTest','assembleRelease','assembleStaging','bundleRelease','lintRelease','lintStaging')
+```
+
+For a Play upload, provide the existing PKCS12 upload key via `WIKIMF_SIGNING_KEYSTORE`, `WIKIMF_SIGNING_STORE_PASSWORD`, `WIKIMF_SIGNING_KEY_ALIAS`, `WIKIMF_SIGNING_KEY_PASSWORD` and set `WIKIMF_UPLOAD_CERT_SHA256` to the independently verified SHA-256 fingerprint of its upload certificate. Use the upload certificate registered for this app. Store credentials outside Git and logs.
+
+Run `powershell -ExecutionPolicy Bypass -File apps/android/build.ps1 -PlayRelease`. Only after checking the signature and certificate does it copy the AAB to `apps/android/app/build/outputs/play/wikimf-play.aab`. Use this copy only after the command reports success. A previous build can remain after a failed command. No command here uploads to Play.
+
+Before rollout, test an update through a Play internal track on a physical Android 16 device, including a 16 KB page-size device. Verify the actual browser link, app return, edge-to-edge controls, Back, offline restart, retained history, pending events, consent, device revocation and new approval. Keep a separate device for each signer. Changing the signer or app ID prevents an in-place update. Do not uninstall an app containing unsent events to work around a signature mismatch.
+
+## Signed staging APK for one-device ST
 
 Complete emulator function checks, build the release APK, install it on one personal Android, verify real Wikipedia/API/PG/Dashboard end to end, then focus on lifecycle/network/Keystore/browser/IME behavior and use it normally for 3–7 days. Emulator success is not physical-device acceptance. The [Japanese device ST guide](../../docs/releases/android-device-ST.md) contains the concrete sequence and prerequisites.
 
 ```powershell
-# First time only: local staging key, separate from debug and future public-release keys.
-powershell -ExecutionPolicy Bypass -File apps/android/release-signing.ps1 -Create
-powershell -ExecutionPolicy Bypass -File apps/android/build.ps1 -StagingRelease
+# PowerShell 7. Create a key only when starting a new ST signing series.
+pwsh -ExecutionPolicy Bypass -File apps/android/release-signing.ps1 -Create
+pwsh -ExecutionPolicy Bypass -File apps/android/build.ps1 -StagingRelease
 ```
 
-The recorded `87ad275` staging APK predates #19–#27 and the [control-order follow-up](../../docs/releases/control-order-regressions.md). Rebuild the verified source with the existing ST key and record a new APK hash before testing those fixes. Do not generate a replacement key to update an existing ST install.
+The 0.1.7 staging series uses a new ST key. The old `87ad275` APK cannot be updated in place. Preserve any unsent data on existing installations and use a separate test device. Reuse the 0.1.7 signing key for subsequent ST updates. See the [certificate and installation guide](../../docs/releases/android-device-ST.md).
 
-The signed APK is `app/build/outputs/apk/release/app-release.apk`. The helper validates its signature, expected certificate, separation from the current debug certificate, and compiled manifest boundaries. Release remains non-debuggable and rejects cleartext; WebView debugging stays disabled. R8/resource shrinking are not enabled by the current release configuration.
+The signed test APK is `app/build/outputs/apk/staging/app-staging.apk` with a `-staging` version suffix and the original ST application ID. The helper checks its signature, expected certificate, separation from the debug certificate and compiled manifest. Staging and release both reject cleartext and disable WebView debugging.
 
-Staging material stays in ignored `.local/signing/`; its password is protected with Windows DPAPI and access is limited to the current user and SYSTEM. Keep this key for later ST updates. CI may instead supply a PKCS12 keystore and all four `WIKIMF_SIGNING_KEYSTORE`, `WIKIMF_SIGNING_STORE_PASSWORD`, `WIKIMF_SIGNING_KEY_ALIAS`, `WIKIMF_SIGNING_KEY_PASSWORD` environment variables through its secret store. Do not put key material or passwords in Git, logs, or the APK distribution folder.
+Staging material stays in ignored `.local/signing/`. Windows DPAPI protects its password. Keep this key for later ST updates. Use `-StagingRelease` on its own. The local ST key cannot sign the Play artifact.
 
-Standard builds default to `https://wikimf.yurufuwasystem.dev/api/v1`. Account retains a previously configured endpoint across upgrades. LAN builds require an explicit address. A release APK signed by the ST key cannot overwrite the existing debug-signed app. Use a separate AVD for release smoke checks and preserve the original debug install and unsent data.
+Standard builds default to `https://wikimf.yurufuwasystem.dev/api/v1`. Account retains a previously configured endpoint across upgrades. LAN builds require an explicit address. The shared @ID is permanent. Only the owner can edit the display name in the shared profile.
 
 LAN HTTP 検証版は別 applicationId `org.wikimf.reader.lan` で通常版と並存します。[直接インストールと PC 起動手順](../../docs/releases/android-lan-verification.md) に従ってください。release は HTTPS のみです。

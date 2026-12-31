@@ -17,7 +17,7 @@ def main():
     parser.add_argument('--previous-apk', type=Path, help='Verify same-signature increasing-version update compatibility')
     parser.add_argument('--variant', choices=['lan','lanLocal'], default='lan')
     args = parser.parse_args()
-    tools = args.sdk/'build-tools/35.0.0'
+    tools = args.sdk/'build-tools/36.0.0'
     suffix = '.exe' if os.name == 'nt' else ''
     def manifest(apk):
         return subprocess.check_output([str(tools/('aapt2'+suffix)), 'dump', 'xmltree', str(apk), '--file', 'AndroidManifest.xml'], text=True, encoding='utf-8')
@@ -27,6 +27,11 @@ def main():
     if not release.exists():
         release = release.with_name('app-release.apk')
     lan_xml, release_xml = manifest(lan), manifest(release)
+    for xml in (lan_xml, release_xml):
+        for attribute in ('compileSdkVersion', 'targetSdkVersion'):
+            sdk = re.search(rf':{attribute}\([^)]*\)=(\d+)', xml)
+            assert sdk and int(sdk.group(1)) >= 36, f'{attribute} must be 36 or newer'
+    subprocess.run([str(tools / ('zipalign' + suffix)), '-c', '-P', '16', '4', str(release)], check=True)
     assert expected_id in lan_xml
     assert ':usesCleartextTraffic' in lan_xml and re.search(r':usesCleartextTraffic\([^)]*\)=true', lan_xml)
     assert not re.search(r':debuggable\([^)]*\)=true', lan_xml)

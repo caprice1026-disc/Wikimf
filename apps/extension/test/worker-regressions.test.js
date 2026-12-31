@@ -182,6 +182,69 @@ test('new page, reload and pageshow resolve disclose no URL while collection is 
   assert.ok(h.requests.every(item => item.path.endsWith('/recording-control')));
   assert.equal(h.requests.some(item => item.options.body), false);
 });
+test('revocation during article control stops automatic requests, retaining the original queue for manual retry', async t => {
+  const h = await worker(t, { sendQueued: true });
+  h.auth.display_name = 'Old reader';
+  await h.queue.enqueue(h.auth, opened(h));
+  const before = await h.queue.read();
+  h.controlStatus(401);
+  assert.equal((await h.message({ type: 'article.resolve' }, h.content)).error, 'reauth_required');
+  assert.ok(h.stops.length);
+  h.requests.length = 0;
+  const state = await h.message({ type: 'status' });
+  assert.equal(state.display_name, undefined);
+  assert.equal(state.recording_enabled, false);
+  assert.equal(state.sync, 'reauth_required');
+  assert.equal(state.queued, 1);
+  h.listeners.alarm({ name: 'wikimf-sync' }); await settle();
+  assert.equal((await h.message({ type: 'article.resolve' }, h.content)).enabled, false);
+  assert.equal(h.requests.length, 0);
+  assert.deepEqual(await h.queue.read(), before);
+  h.controlStatus(200);
+  assert.equal((await h.message({ type: 'sync', drain: true })).queued, 0);
+  assert.ok(h.requests.every(request => request.options.redirect === 'error'));
+});
+test('a denied article status hides the old identity and subsequent popup refreshes stay offline', async t => {
+  const h = await worker(t);
+  h.auth.display_name = 'Fixture reader';
+  assert.equal((await h.message({ type: 'article.resolve' }, h.content)).enabled, true);
+  let attempts = 0;
+  globalThis.fetch = async url => {
+    attempts++;
+    assert.ok(url.endsWith('/me/articles/' + h.article.article_id));
+    return Response.json({}, { status: 403 });
+  };
+  for (let i = 0; i < 2; i++) {
+    const state = await h.message({ type: 'status' });
+    assert.equal(state.sync, 'device_revoked');
+    assert.equal(state.recording_enabled, false);
+    assert.equal(state.display_name, undefined);
+    assert.equal(state.current_article, null);
+  }
+  assert.equal(attempts, 1);
+  assert.deepEqual(h.data.credentials, h.auth);
+});
+test('a new device link starts with recording off and no retry deadline inherited from the previous device', async t => {
+  const h = await worker(t);
+  assert.equal((await h.message({ type: 'logout' })).linked, false);
+  h.data.retryAt = Date.now() + 3600000;
+  h.data.retryState = { failures: 10 };
+  h.data.pairing = { link_id: crypto.randomUUID(), device_secret: 'fixture', expires_at: new Date(Date.now() + 60000).toISOString() };
+  const next = { ...h.auth, device_id: crypto.randomUUID(), token: 'new-fixture' };
+  globalThis.fetch = async url => {
+    assert.ok(url.endsWith('/exchange'));
+    return Response.json(next);
+  };
+  assert.equal((await h.message({ type: 'pair.poll' })).linked, true);
+  const state = await h.message({ type: 'status' });
+  assert.equal(state.recording, false);
+  assert.equal(state.recording_enabled, false);
+  assert.equal(state.queued, 0);
+  assert.equal(state.sync, 'idle');
+  assert.equal(h.data.retryAt, 0);
+  assert.equal(h.data.retryState.failures, 0);
+  assert.equal((await h.message({ type: 'article.resolve' }, h.content)).enabled, false);
+});
 test('fresh control overrides stale ON and failures fail closed; reconsent resumes', async t => {
   const h = await worker(t);
   h.remote.collection_enabled = false;

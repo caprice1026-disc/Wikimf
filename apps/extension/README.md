@@ -1,6 +1,33 @@
 # Chrome MV3 client
 
-Build from the repository root with `node apps/extension/build.js`. Set `WIKIMF_API_ORIGIN` to the HTTPS backend origin and `WIKIMF_DASHBOARD_ORIGIN` to the trusted Dashboard origin for distribution; HTTPS deployments default Dashboard to the API origin. Development defaults are `http://localhost:8000` and `http://localhost:5173`. Load `apps/extension/dist` as an unpacked extension in `chrome://extensions` with Developer mode enabled. Chrome 114 or newer is required. Rebuild and use Reload after source changes; tokens and the durable queue stay under the same unpacked path/extension identity. Removing the extension deletes its local records; revoke its device in Dashboard before uninstalling.
+## Chrome Web Store 用 ZIP
+
+リポジトリのルートで Node.js 24 と Python 3.10 以上を使います。次のコマンドで検査済みの `apps/extension/dist-store/wikimf-chrome-0.1.6.zip` を作ります。ストアへの送信は行いません。
+
+```powershell
+npm.cmd --prefix apps/extension test
+npm.cmd --prefix apps/extension run build:store
+python apps/extension/package_store.py --check apps/extension/dist-store/wikimf-chrome-0.1.6.zip
+```
+
+配布用は毎回空の作業ディレクトリから作り、検査に通った ZIP だけを置き換えます。API は `https://wikimf.yurufuwasystem.dev/api/v1`、Dashboard は `https://wikimf.yurufuwasystem.dev/app` です。別の `WIKIMF_API_ORIGIN`、`WIKIMF_DASHBOARD_ORIGIN`、LAN モード、独自の `WIKIMF_EXTENSION_OUTPUT` が残っていると失敗します。失敗時には以前の ZIP が残るため、成功したコマンドの成果物を使用します。ZIP には manifest.json が直下にあり、収録ファイル、接続先、スクリプト、権限、シークレットモードの無効化を検査します。
+
+Chrome と Playwright を使える環境では `WIKIMF_NODE_MODULES` に playwright を含む node_modules の絶対パスを指定します。Chrome のパスは Windows の標準配置から変更する場合に `WIKIMF_CHROME` で指定します。
+
+```powershell
+npm.cmd --prefix apps/extension run test:chrome:store
+npm.cmd --prefix apps/extension run test:chrome
+npm.cmd --prefix apps/extension run test:chrome:queue
+npm.cmd --prefix apps/extension run test:chrome:popup
+```
+
+最初のコマンドは ZIP を展開して新規のオフラインプロファイルで、端末未連携、記録オフ、空のキュー、本番 URL を確認します。残りは模擬通信を使います。ストア経由の更新と実アカウントでの承認は別途確認してください。共通ユーザーID（@ID）は作成後に変更できません。プロフィールで本人が変更できるのは表示名だけです。
+
+記録中は自動送信します。完全に停止するには新しい記録と停止中の自動送信の両方をオフにします。認証エラーや端末の不一致を検出すると自動送信と新しい計測を停止し、元の端末の未送信分を保持します。元の権限が有効なら「今すぐ同期」で再送できます。元の端末の失効後に別の端末へ付け替える機能はありません。再連携しても新しい記録はオフで始まります。
+
+## Local development
+
+Build from the repository root with `node apps/extension/build.js`. Development defaults are `http://localhost:8000` and `http://localhost:5173`. For HTTPS testing, set `WIKIMF_API_ORIGIN` and `WIKIMF_DASHBOARD_ORIGIN`. Load `apps/extension/dist` as an unpacked extension in `chrome://extensions` with Developer mode enabled. Chrome 114 or newer is required. Rebuild and use Reload after source changes. Tokens and the durable queue stay under the same unpacked path and extension identity. Keep separate profiles for each environment. Removing the extension deletes its local records. Revoke its device in Dashboard before uninstalling.
 
 Open the popup and link the account. The worker obtains a one-time device link, opens the backend's verification page, and exchanges its secret after the user approves in their regular browser session. The secret/token never appears in Wikipedia pages or the popup response. Cloud collection consent must also be enabled in Dashboard. Recording starts only after enabling the popup checkbox.
 
@@ -12,9 +39,9 @@ Permissions are `storage`, `alarms`, the two Wikipedia hosts, and the configured
 
 Run `npm.cmd test --prefix apps/extension` for queue, recovery state, and trust-boundary tests. `node apps/extension/test/chrome-smoke.js` launches the installed Google Chrome in a new repository-local test profile, loads the unpacked client using official DevTools `Extensions.loadUnpacked`, and verifies actual DOM, content isolation, popup, tab arbitration, offline storage, service-worker stop/restart, and ACK. `node apps/extension/test/queue-recovery.chrome.js` checks full/expired queue recovery, terminal failure retention, popup/lease agreement, and worker restarts. Their APIs are explicit local fixtures; they do not claim production OAuth verification. Set `WIKIMF_CHROME` and `WIKIMF_NODE_MODULES` for other installations. Test extension builds, reports, screenshots, and profiles stay under the ignored `.browser-tests/` directory.
 
-The distribution folder is an unpacked verification artifact. It has not been submitted to the Chrome Web Store. This is an independent unofficial service, and Wikipedia content stays rendered by Wikipedia.
+Use `dist/` for unpacked verification and the checked ZIP in `dist-store/` for a future submission. This is an independent unofficial service, and Wikipedia content stays rendered by Wikipedia.
 
-`node test/backend-chrome.js` (from this package) connects to the repository's separately started PostgreSQL/FastAPI QA server using `.tmp/backend-smoke.json`. It proves strict real API ACK and database activity/stat projections for actual tracker events. Its identity and article metadata remain synthetic, and it never prints credential values. This command requires the local QA server and is intentionally separate from offline CI.
+`node test/backend-chrome.js` (from this package) uses the separately started local FastAPI QA server. The default fixture is `.tmp/backend-smoke.json` from the repository's PostgreSQL test server. Set `WIKIMF_BACKEND_FIXTURE` for another dedicated loopback fixture and specify `"database": "sqlite"` in it if using SQLite. The test approves a new synthetic device, checks that recording starts off, submits tracker events, verifies item acknowledgements and statistics, then revokes the new test device and checks that measurement stops. It runs separately from offline CI.
 
 The [control-order follow-up](../../docs/releases/control-order-regressions.md) distinguishes production-source VM tests from actual Chrome/MV3 acceptance and records the current-source verification limits.
 

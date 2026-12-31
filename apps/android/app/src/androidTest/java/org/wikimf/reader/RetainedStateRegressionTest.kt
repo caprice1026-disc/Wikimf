@@ -82,7 +82,8 @@ class RetainedStateRegressionTest {
                     assertEquals("Do not synchronize unrelated retained data",listOf(row.id),store.rows(device).map { it.id })
                     // A real LAN API ACK, then an identical replay, establishes delivery and deduplication.
                     // Restrict this opt-in test to the dedicated emulator's loopback QA stack.
-                    assertEquals("http://10.0.2.2:18080/api/v1",settings.apiUrl)
+                    // Android 16 emulator networking may reconnect mid-test. adb reverse uses the same QA port.
+                    assertTrue(settings.apiUrl in setOf("http://10.0.2.2:18080/api/v1", "http://127.0.0.1:18080/api/v1"))
                     val event=JSONObject(row.payload)
                     try {
                         settings.cloudConsent=true

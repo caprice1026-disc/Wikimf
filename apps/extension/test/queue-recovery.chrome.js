@@ -67,11 +67,15 @@ try {
   const page = await context.newPage(); await page.goto(article.canonical_url); await page.bringToFront();
   // Capture the same snapshot that satisfied the wait; a second asynchronous read
   // can race a late navigation notification and capture an empty fixture binding.
-  const bindingSnapshot = await popup.waitForFunction(() => chrome.storage.session.get(null).then(values => {
-    const found = Object.fromEntries(Object.entries(values).filter(([key]) => key.startsWith('binding:')));
-    return Object.keys(found).length ? found : false;
-  }));
-  const fixtureBindings = await bindingSnapshot.jsonValue();
+  const fixtureBindings = await popup.evaluate(async articleId => {
+    for (let attempt = 0; attempt < 150; attempt++) {
+      const values = await chrome.storage.session.get(null);
+      const found = Object.entries(values).filter(([key, value]) => key.startsWith('binding:') && value.article_id === articleId);
+      if (found.length) return Object.fromEntries(found);
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    throw new Error('Fixture article was never bound to the test tab');
+  }, article.article_id);
   const pageCdp = await context.newCDPSession(page), worlds = [];
   pageCdp.on('Runtime.executionContextCreated', event => worlds.push(event.context)); await pageCdp.send('Runtime.enable');
   const isolated = worlds.find(world => world.name.includes(extensionId) || world.origin === 'chrome-extension://' + extensionId);

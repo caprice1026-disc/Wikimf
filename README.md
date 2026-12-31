@@ -67,7 +67,7 @@ python apps/android/bootstrap.py
 powershell -ExecutionPolicy Bypass -File apps/android/build.ps1
 ```
 
-Dashboardは `http://localhost:5173`。拡張は `chrome://extensions` の開発者モードで `apps/extension/dist` を読み込みます。AndroidにはJDK17/SDK35を使用します。詳しいインストール・更新・APKの場所は [Android手順](apps/android/README.md)、[拡張手順](apps/extension/README.md) を参照してください。
+Dashboard は `http://localhost:5173`。開発用の拡張は `chrome://extensions` で `apps/extension/dist` を読み込みます。Android は JDK 17 と SDK 36 を使用します。Play 向け AAB は [Android 手順](apps/android/README.md)、本番用 ZIP は [Chrome 拡張手順](apps/extension/README.md) の `npm --prefix apps/extension run build:store` で作成できます。
 
 通常のローカル起動には本番の認証情報を使いません。シークレット未設定時は共通ログインを開始できません。手元での画面検証には [Dashboard のテスト](apps/dashboard/README.md)、閉じた LAN での実機検証には [LAN 専用の手順](docs/releases/android-lan-verification.md) を使います。
 

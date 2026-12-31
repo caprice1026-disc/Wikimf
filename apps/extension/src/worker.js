@@ -15,6 +15,8 @@ const sameOwner = (left, right) => !!left && !!right && left.user_id === right.u
 const invalidateLocal = () => { controlSequence++; return ++localGeneration; };
 const controlCurrent = grant => !!grant && grant.sequence === controlSequence && grant.generation === localGeneration;
 const currentOwner = async (auth, generation) => sameOwner(await owner(), auth) && generation === localGeneration;
+const authProblem = code => ['reauth_required', 'device_revoked', 'owner_mismatch'].includes(code);
+const authError = response => response.status === 401 ? 'reauth_required' : response.status === 403 ? 'device_revoked' : null;
 function cancelResolution(id, documentId, requestId) {
   const current = resolutions.get(id);
   if (!documentId || (current?.documentId === documentId && current.requestId === requestId)) resolutions.delete(id);
@@ -25,7 +27,7 @@ const settings = async () => ({ recording: false, ...((await storage.get('settin
 async function request(path, { method = 'GET', body, auth, signal } = {}) {
   const headers = { 'Content-Type': 'application/json' };
   if (auth?.token) headers.Authorization = 'Bearer ' + auth.token;
-  return fetch(API_ORIGIN + '/api/v1' + path, { method, headers, body: body ? JSON.stringify(body) : undefined,
+  return fetch(API_ORIGIN + '/api/v1' + path, { method, headers, redirect: 'error', body: body ? JSON.stringify(body) : undefined,
     cache: 'no-store', credentials: 'omit', signal: signal || AbortSignal.timeout(15000) });
 }
 async function notifyStop() {
@@ -43,6 +45,9 @@ function updateSyncStatus(transition, isCurrent = () => true) {
   statusTail = result.catch(() => {}); return result;
 }
 const setProblem = (code, isCurrent) => updateSyncStatus(current => nextSyncCode(current, code), isCurrent);
+async function pauseAuth(code, isCurrent) {
+  if (await setProblem(code, isCurrent) && isCurrent()) await notifyStop();
+}
 const recoverQueueProblem = isCurrent => updateSyncStatus(async current =>
   isQueueProblem(current) ? recoveredQueueCode(current, await outbox.canAcceptObservation()) : current, isCurrent);
 async function control(auth) {
@@ -54,7 +59,7 @@ async function control(auth) {
   try {
     const response = await request('/me/recording-control', { auth });
     if (!await isCurrent()) throw new Error('control_changed');
-    if (!response.ok) throw new Error(response.status === 401 ? 'reauth_required' : response.status === 403 ? 'device_revoked' : 'control_unavailable');
+    if (!response.ok) throw new Error(authError(response) || 'control_unavailable');
     let result = await response.json();
     if (!await isCurrent()) throw new Error('control_changed');
     if (result.user_id !== auth.user_id || result.device_id !== auth.device_id) throw new Error('owner_mismatch');
@@ -77,6 +82,8 @@ async function control(auth) {
     return { ...grant, remote: result };
   } catch (error) {
     if (!await isCurrent()) throw new Error('control_changed');
+    // Control is also requested outside sync, when starting recording or opening an article.
+    if (authProblem(error.message)) await pauseAuth(error.message, () => controlCurrent(grant));
     error.controlGrant = grant;
     throw error;
   }
@@ -101,8 +108,8 @@ async function sendBatch(auth, events, canSend) {
     await outbox.applyAck(auth, { results: [{ event_id: events[0].event_id, status: 'rejected', code: 'event_too_large' }] }, new Set(events.map(event => event.event_id)));
     if (await recoverQueueProblem(canSend.current)) await notifyStop(); return true;
   }
-  if (response.status === 401 || response.status === 403) {
-    await setProblem(response.status === 401 ? 'reauth_required' : 'device_revoked', canSend.current); await notifyStop(); return false;
+  if (authError(response)) {
+    await pauseAuth(authError(response), canSend.current); return false;
   }
   if (response.status === 422) {
     await outbox.applyAck(auth, { results: events.map(event => ({ event_id: event.event_id, status: 'rejected', code: 'schema_mismatch' })) }, new Set(events.map(event => event.event_id)));
@@ -124,6 +131,7 @@ async function sync(force = false, expectedAuth = null, expectedGeneration = loc
   syncing = (async () => {
     await ready;
     const generation = localGeneration, auth = await owner(), options = await settings();
+    if (!force && authProblem((await storage.get('syncStatus')).syncStatus?.code)) return false;
     retryAt = Math.max(retryAt, (await storage.get('retryAt')).retryAt || 0);
     failures = Math.max(failures, (await storage.get('retryState')).retryState?.failures || 0);
     if (!auth || (expectedAuth && !sameOwner(auth, expectedAuth)) || expectedGeneration !== localGeneration || generation !== localGeneration ||
@@ -146,9 +154,9 @@ async function sync(force = false, expectedAuth = null, expectedGeneration = loc
       if (error.message === 'control_changed' || !await currentOwner(auth, generation)) return false;
       const isCurrent = () => controlCurrent(grant || error.controlGrant);
       if (!isCurrent()) return false;
-      const code = ['reauth_required', 'device_revoked', 'owner_mismatch'].includes(error.message) ? error.message : 'offline';
-      await setProblem(code, isCurrent);
-      if (isCurrent()) { if (code !== 'offline') await notifyStop(); else await scheduleRetry(undefined, isCurrent); }
+      if (authProblem(error.message)) return false;
+      await setProblem('offline', isCurrent);
+      if (isCurrent()) await scheduleRetry(undefined, isCurrent);
       return false;
     }
   })().finally(() => { syncing = null; });
@@ -205,7 +213,9 @@ async function pollPairing() {
   await outbox.serial(async () => {
     if ((await storage.get('pairing')).pairing?.link_id !== pairing.link_id || await owner()) throw new Error('pairing_failed');
     invalidateLocal();
-    await storage.set({ credentials: auth, settings: { recording: false, sendQueued: true }, control: null });
+    failures = 0; retryAt = 0;
+    await storage.set({ credentials: auth, settings: { recording: false, sendQueued: true }, control: null,
+      retryAt: 0, retryState: { failures: 0 } });
   });
   // Completing an explicit new device link is the user's terminal-error recovery action.
   await updateSyncStatus(() => 'idle');
@@ -219,9 +229,13 @@ async function status() {
   let currentArticle = null;
   const tab = await focusedTab(api);
   const binding = tab ? (await api.storage.session.get('binding:' + tab.id))['binding:' + tab.id] : null;
-  if (auth && binding?.user_id === auth.user_id && binding.device_id === auth.device_id) {
+  if (auth && !authProblem(code) && binding?.user_id === auth.user_id && binding.device_id === auth.device_id) {
     try {
       const response = await request('/me/articles/' + binding.article_id, { auth, signal: AbortSignal.timeout(3000) });
+      if (authError(response)) {
+        await pauseAuth(authError(response), () => generation === localGeneration && sequence === controlSequence);
+        return status();
+      }
       if (response.ok) {
         const record = await response.json();
         currentArticle = { article_id: binding.article_id, title: record.article.title, wiki: binding.wiki, state: record.effective_state,
@@ -231,7 +245,7 @@ async function status() {
   }
   if (generation !== localGeneration || sequence !== controlSequence || applied !== appliedControlSequence) return status();
   const wall = Date.now(), clockStable = Math.abs(wall - expiryClock.wall - (performance.now() - expiryClock.monotonic)) <= 60000;
-  return { linked: !!auth, display_name: auth?.display_name, recording: options.recording, sendQueued: !!options.sendQueued,
+  return { linked: !!auth, display_name: authProblem(code) ? undefined : auth?.display_name, recording: options.recording, sendQueued: !!options.sendQueued,
     operation_in_progress: unlinking || draining, unlinking,
     recording_enabled: !!auth && !unlinking && options.recording && !recordingBlocked(code) &&
       appliedControlSequence === controlSequence && stored.control?.collection_enabled === true,
@@ -262,6 +276,7 @@ async function contentMessage(message, sender) {
       lease_until: Date.now() + 15000 };
   }
   if (message.type === 'article.resolve') {
+    if (authProblem((await storage.get('syncStatus')).syncStatus?.code)) return { enabled: false };
     let grant;
     try { grant = await control(auth); }
     catch (error) { if (error.message === 'control_changed') return { enabled: false }; throw error; }
@@ -282,6 +297,7 @@ async function contentMessage(message, sender) {
       if (location.page_id) canonical.searchParams.set('curid', String(location.page_id)); else canonical.searchParams.set('title', location.title);
     }
     const response = await request('/articles/resolve', { method: 'POST', auth, body: { url: canonical.href } });
+    if (authError(response)) await pauseAuth(authError(response), currentResolution);
     if (!response.ok) return { enabled: false, code: 'article_unresolved' };
     const article = await response.json();
     if (article.namespace !== 0 || !article.trackable || !await stillEligible() || !currentResolution()) return { enabled: false };

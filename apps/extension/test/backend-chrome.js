@@ -1,4 +1,4 @@
-// Actual FastAPI + PostgreSQL QA server. Identities and article metadata are synthetic.
+// Local FastAPI QA server. Identities and article metadata are synthetic.
 // Read the ignored fixture file internally; never print tokens, cookies or subjects.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -43,6 +43,7 @@ try {
   await popup.waitForTimeout(6000);
   const exchanged=await popup.evaluate(()=>chrome.runtime.sendMessage({type:'pair.poll'}));assert.equal(exchanged.error,undefined);
   const linked=await popup.evaluate(()=>chrome.runtime.sendMessage({type:'status'}));assert.equal(linked.linked,true);
+  assert.equal(linked.recording,false);assert.equal(linked.recording_enabled,false);
   assert.equal(linked.sync,'idle','explicit approval of a fresh device link recovers terminal state');
   const enabled=await popup.evaluate(()=>chrome.runtime.sendMessage({type:'recording',enabled:true,sendQueued:true}));assert.equal(enabled.recording,true);
   const html=await readFile(new URL('../../../packages/tracker/test/fixtures/prose.html',import.meta.url),'utf8');
@@ -59,7 +60,18 @@ try {
   assert.ok(own.every(item=>item.source==='chrome_extension'&&item.article_id===fixture.article_id&&item.measurement_status==='ok'));
   const after=await get('/me/stats');assert.ok(after.activity.active_ms>baseline.activity.active_ms);
   const stored=await popup.evaluate(()=>chrome.storage.local.get(['outbox','syncStatus']));assert.equal(stored.outbox.rows.length,0);assert.equal(stored.outbox.quarantine.length,0);
-  const report={browser:context.browser().version(),extension_id:loaded.id,actual_fastapi_postgres:true,synthetic_identity_and_metadata:true,
+  await popup.bringToFront();
+  const paused=await popup.evaluate(()=>chrome.runtime.sendMessage({type:'recording',enabled:false,sendQueued:false}));
+  assert.equal(paused.recording,false);assert.equal(paused.sendQueued,false);
+  const deviceId=await popup.evaluate(async ()=>(await chrome.storage.local.get('credentials')).credentials.device_id);
+  assert.match(deviceId,/^[0-9a-f-]{36}$/i);assert.notEqual(deviceId,fixture.device.device_id);
+  const revoke=await fetch(origin+'/api/v1/me/devices/'+deviceId,{method:'DELETE',headers:{'Cookie':fixture.cookie.name+'='+fixture.cookie.value,'X-CSRF-Token':fixture.csrf}});
+  assert.equal(revoke.status,200);assert.equal((await revoke.json()).revoked,true);
+  const revoked=await popup.evaluate(()=>chrome.runtime.sendMessage({type:'sync'}));
+  assert.equal(revoked.sync,'reauth_required');assert.equal(revoked.recording_enabled,false);
+  assert.equal(revoked.display_name,undefined);
+  const report={browser:context.browser().version(),extension_id:loaded.id,actual_fastapi_postgres:fixture.database!=='sqlite',synthetic_identity_and_metadata:true,
+    new_link_recording_off:true,revocation_stops_measurement:true,
     device_pairing_start_pending_web_approval_exchange:true,
     explicit_device_link_terminal_recovery:true,
     strict_item_ACK:observations.acks,session_count:own.length,active_ms_added:after.activity.active_ms-baseline.activity.active_ms,article_match:true,persistent_queue_remaining:stored.outbox.rows.length};

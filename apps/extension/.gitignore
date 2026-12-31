@@ -1,4 +1,5 @@
 dist/
+dist-store/
 .browser-tests/
 .build-test/
 .build-backend/

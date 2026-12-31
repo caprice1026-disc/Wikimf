@@ -23,7 +23,7 @@ function render(state){
   const recording=!state.recording?'新しい記録: OFF':state.recording_enabled?'新しい記録: 設定ON':'新しい記録: 設定ON（条件待ち）';
   const sync=state.sync==='synced'&&state.queued>0?'送信分は完了・残りは同期待ち':messages[state.sync]||'同期待ち';
   $('status').textContent=working?'処理中… 未送信の残りを確認しています':settingsRequests?'設定を更新中…':state.linked?recording+' · '+sync:'アカウントを連携すると記録設定を選べます';
-  $('identity').hidden=!state.linked;$('identity').textContent=state.display_name?'連携: '+state.display_name:'連携済み';$('identity').title='連携時の表示名。現在のアカウントと端末はDashboardで確認できます';
+  $('identity').hidden=!state.linked||!state.display_name;$('identity').textContent=state.display_name?'連携時の表示名　'+state.display_name:'';$('identity').title='現在のアカウントと端末はDashboardで確認できます';
   $('linkedControls').hidden=!state.linked;$('counts').hidden=!state.linked;$('article').hidden=!state.linked;
   $('counts').textContent=`未送信 ${state.queued} 件 · 隔離 ${state.rejected} 件 · 除去 ${state.discarded} 件`;
   renderExpiry(state);
