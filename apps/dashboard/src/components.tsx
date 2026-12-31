@@ -457,7 +457,13 @@ export function DailyBars({ daily, timezone }: ChartProps) {
   );
 }
 
-export function Achievements({ items }: { items: Achievement[] }) {
+export function Achievements({
+  items,
+  publicProfile = false,
+}: {
+  items: Achievement[];
+  publicProfile?: boolean;
+}) {
   if (!items.length) return null;
   return (
     <div className="achievement-grid">
@@ -472,7 +478,10 @@ export function Achievements({ items }: { items: Achievement[] }) {
             </span>
             <div>
               <h3>{item.name}</h3>
-              <p>{item.description}</p>
+              <p>
+                {publicProfile && <strong>達成条件</strong>}
+                {item.description}
+              </p>
               {item.earned ? (
                 <small className="earned-label">
                   <Icon name="check" />

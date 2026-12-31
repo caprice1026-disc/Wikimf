@@ -211,13 +211,13 @@ function PublicProfilePage() {
             {data.active_ms !== null && (
               <p className="public-time">
                 <strong>{duration(data.active_ms)}</strong>
-                <span>公開された読書時間</span>
+                <span>総読書時間</span>
               </p>
             )}
             {data.achievements !== null && data.achievements.length > 0 && (
               <>
-                <h2>Milestones</h2>
-                <Achievements items={data.achievements} />
+                <h2>獲得した称号</h2>
+                <Achievements items={data.achievements} publicProfile />
               </>
             )}
             <p className="muted small">本人が選んだ情報だけを表示しています。</p>

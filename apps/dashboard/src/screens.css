@@ -835,9 +835,17 @@ progress::-moz-progress-bar {
 .public-profile h2 {
   margin-top: 1.5rem;
 }
+.public-profile h2,
+.public-time strong,
+.public-profile .achievement p {
+  text-wrap: pretty;
+}
 .public-profile .achievement-grid {
   margin-top: 0.875rem;
   grid-template-columns: 1fr;
+}
+.public-profile .achievement p strong {
+  display: block;
 }
 .public-profile > .small {
   margin-top: 1.25rem;
