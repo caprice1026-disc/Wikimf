@@ -130,10 +130,16 @@ try {
   }
   async function assertPopup(code, paused) {
     await popup.reload();
-    await popup.waitForFunction(expected => document.getElementById('status').textContent.includes(expected), paused ? '設定ON（条件待ち）' : '新しい記録: 設定ON ·');
-    assert.ok((Array.isArray(code) ? code : [code]).includes((await send({ type: 'status' })).sync));
-    assert.equal(await popup.locator('#recording').isChecked(), true);
-    assert.equal((await send({ type: 'status' })).recording_enabled, !paused);
+    // A periodic lease refresh can start between two status reads. Require the
+    // popup and a single worker snapshot to agree once control has settled.
+    const codes = Array.isArray(code) ? code : [code];
+    await popup.waitForFunction(async ({ codes, paused }) => {
+      const state = await chrome.runtime.sendMessage({ type: 'status' });
+      const label = paused ? '設定ON（条件待ち）' : '新しい記録: 設定ON ·';
+      return codes.includes(state.sync) && state.recording && state.recording_enabled === !paused
+        && document.getElementById('recording').checked
+        && document.getElementById('status').textContent.includes(label);
+    }, { codes, paused }, { polling: 100, timeout: 15000 });
   }
 
   // Seed a valid near-limit durable queue, then fail the actual trusted observation append.

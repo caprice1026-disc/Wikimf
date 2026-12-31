@@ -32,7 +32,16 @@ export function usePagePosition() {
       if (!saved) return;
       window.scrollTo({ top: saved.top });
       const link = saved.articleLink && document.getElementById(saved.articleLink);
-      if (link) link.focus({ preventScroll: true });
+      if (link) {
+        link.focus({ preventScroll: true });
+        // A reopened filter can move the old row behind either fixed bar.
+        const bounds = link.getBoundingClientRect();
+        const top = document.querySelector('.app-bar')?.getBoundingClientRect().bottom ?? 0;
+        const nav = document.querySelector('.mobile-nav')?.getBoundingClientRect();
+        if (bounds.top < top || bounds.bottom > (nav?.height ? nav.top : innerHeight)) {
+          link.scrollIntoView({ block: 'center' });
+        }
+      }
       if (
         (link || !saved.articleLink) &&
         document.documentElement.scrollHeight - innerHeight >= saved.top

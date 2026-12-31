@@ -52,6 +52,8 @@ def test_pair_code_only_returned_to_original_device(env):
     ("DELETE", "/me", {"confirmation":"DELETE"}),
     ("DELETE", "/me/history", None),
     ("PATCH", "/me/privacy", {"profile_public":True}),
+    ("PATCH", "/me/privacy", {"profile_public": True, "visibility_limit": {
+        "profile_public": True, "publish_total_time": False, "publish_achievements": False}}),
     ("PATCH", "/me/privacy", {"publish_total_time":True}),
     ("PATCH", "/me/privacy", {"publish_achievements":True}),
 ])

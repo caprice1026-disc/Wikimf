@@ -29,6 +29,13 @@ from .ingest import accept_batch, lock_user
 from .projection import achievements, public_achievements, replay, stamp, stats
 
 PREFIX = "/api/v1"
+VISIBILITY_FIELDS = ("profile_public", "publish_total_time", "publish_achievements")
+
+
+def visible_fields(settings):
+    if not settings["profile_public"]:
+        return set()
+    return {key for key in VISIBILITY_FIELDS if settings[key]}
 
 
 def _check_production_config(api_origin, dashboard, url, oidc_secret):
@@ -492,17 +499,29 @@ def create_app(database_url=None, mediawiki=None):
         return {key:getattr(user,key) for key in ("collection_enabled","consent_version","profile_public","publish_total_time","publish_achievements","timezone","display_name")}
 
     @app.get(PREFIX+"/me/privacy")
-    def privacy(request:Request,db=Depends(db_session)):
+    def privacy(request: Request, confirm: bool = False, db=Depends(db_session)):
         user,_,_ = authenticate(request,db,web_only=True)
+        if confirm:
+            # A timed-out PATCH may still hold the row until commit or rollback.
+            user = lock_user(db, user.id, shared=True)
         return privacy_json(user)
 
     @app.patch(PREFIX+"/me/privacy")
     def patch_privacy(data:PrivacyInput,request:Request,db=Depends(db_session)):
         user,_,web = authenticate(request,db,web_only=True)
         user = lock_user(db,user.id)
-        updates = data.model_dump(exclude_unset=True)
-        if any(updates.get(key) is True and not getattr(user,key) for key in ("profile_public","publish_total_time","publish_achievements")):
+        updates = data.model_dump(exclude_unset=True, exclude={"visibility_limit"})
+        current = {key: getattr(user, key) for key in VISIBILITY_FIELDS}
+        if any(updates.get(key) is True and not current[key] for key in VISIBILITY_FIELDS):
             require_recent_auth(web)
+        # Check the locked row, not the snapshot read during authentication.
+        # Only newly exposed fields need approval. Never block a reduction.
+        if data.visibility_limit is not None:
+            exposed = visible_fields(current | updates) - visible_fields(current)
+            if not exposed <= visible_fields(data.visibility_limit.model_dump()):
+                raise APIError("visibility_conflict", 409)
+        elif "visibility_limit" in data.model_fields_set:
+            raise APIError("invalid_privacy_settings")
         if any(v is None for v in updates.values()):
             raise APIError("invalid_privacy_settings")
         if updates.get("collection_enabled") and (updates.get("consent_version") or user.consent_version)!="privacy-v1":

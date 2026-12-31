@@ -17,7 +17,7 @@ import { Icon } from './icons';
 import type { Achievement, Activity, Page, Stats } from './types';
 
 export function OverviewPage() {
-  const { displayName, privacy } = useAuth();
+  const { displayName, privacy, unconfirmed } = useAuth();
   const timezone = useTimezone();
   const stats = useResource<Stats>(`/me/stats?${periodQuery('7d', timezone)}`);
   const recent = useResource<Page<Activity>>('/me/activities?limit=12');
@@ -32,8 +32,8 @@ export function OverviewPage() {
         <div className="profile-line">
           <span className="profile-name">{displayName}</span>
           <Link className="privacy-badge" to="/app/settings/privacy">
-            <Icon name={isPublic ? 'globe' : 'lock'} />
-            {privacy.error
+            <Icon name={unconfirmed ? 'clock' : isPublic ? 'globe' : 'lock'} />
+            {privacy.error || unconfirmed
               ? '公開設定を確認できません'
               : privacy.loading
                 ? '公開設定を確認中'

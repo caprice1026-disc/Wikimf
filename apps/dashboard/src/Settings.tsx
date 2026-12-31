@@ -42,16 +42,16 @@ function LogoutButton() {
   );
 }
 
-function deviceDetails(device: Device, devices: Device[], timezone: string) {
-  // Browser profiles can have the same name and creation time. Only show a
-  // short part of the non-secret device ID, even when two suffixes coincide.
-  const suffix = device.device_id.slice(-6);
-  const matches = devices
-    .map((entry) => entry.device_id)
-    .filter((id) => id.endsWith(suffix))
-    .sort();
-  const number = matches.length > 1 ? `${suffix}-${matches.indexOf(device.device_id) + 1}` : suffix;
-  return `${sourceLabel(device.source)} · ${dateTime(device.created_at, timezone)} 連携 · 端末番号 ${number}`;
+// The last UUID group is formatted identically in both linked clients.
+function deviceNumber(device: Device) {
+  return device.device_id.toLowerCase().match(/-([a-f0-9]{6})([a-f0-9]{6})$/)?.slice(1).join('-');
+}
+
+function ambiguous(device: Device, devices: Device[]) {
+  const number = deviceNumber(device);
+  return !number || devices.some((other) =>
+    !other.revoked && other.device_id !== device.device_id && deviceNumber(other) === number
+  );
 }
 
 function deviceExpired(device: Device) {
@@ -67,7 +67,7 @@ function deviceStatus(device: Device, timezone: string) {
 }
 
 export function AccountPage() {
-  const { user, privacy, displayName } = useAuth();
+  const { user, privacy, displayName, unconfirmed } = useAuth();
   const devices = useResource<Page<Device>>('/me/devices');
   const timezone = useTimezone();
   const mutation = useMutation();
@@ -75,7 +75,7 @@ export function AccountPage() {
   const lan = import.meta.env.VITE_LAN_TEST_MODE === '1';
 
   async function unlink() {
-    if (!confirmation) return;
+    if (!confirmation || !devices.data || ambiguous(confirmation.device, devices.data.items)) return;
     const path = `/me/devices/${confirmation.device.device_id}`;
     if (await mutation.run(() => mutate(path, 'DELETE'), '連携を解除しました。')) {
       setConfirmation(undefined);
@@ -111,7 +111,8 @@ export function AccountPage() {
             </a>
           </>
         )}
-        {privacy.data?.profile_public && (
+        {unconfirmed && <Link to="/app/settings/privacy">現在の公開範囲を確認 →</Link>}
+        {!unconfirmed && privacy.data?.profile_public && (
           <p className="muted small">
             <Link to={`/u/${user.data?.user_id}`}>公開プロフィールを確認 →</Link>
           </p>
@@ -121,9 +122,10 @@ export function AccountPage() {
         <h2>連携端末</h2>
         <p className="muted">
           Chrome 拡張の「アカウントと連携」か、Android Reader の「Account」から連携を始めます。
-          端末に表示された8文字のコードを Web で入力し、承認してください。
+          連携する端末から確認ページを開き、そのページで端末に表示された8文字のコードを入力して承認してください。
         </p>
         <p className="device-hint">
+          解除する前に、拡張の「連携情報・表示名」か Android の「Account」で端末番号を照合してください。
           必要な記録は解除前に同期してください。再連携しても、以前の未送信記録は引き継げません。
           端末内の履歴や未送信記録も消したい場合は、先に各端末で削除してください。
         </p>
@@ -132,19 +134,29 @@ export function AccountPage() {
             data.items.length ? (
               <div className="management-list">
                 {data.items.map((device) => {
-                  const details = deviceDetails(device, data.items, timezone);
+                  const number = deviceNumber(device);
+                  const linkedAt = `${sourceLabel(device.source)} · ${dateTime(device.created_at, timezone)} 連携`;
+                  const numberLabel = `端末番号 ${number ?? '不明'}`;
+                  const details = `${linkedAt} · ${numberLabel}`;
+                  const blocked = !device.revoked && ambiguous(device, data.items);
                   const status = deviceStatus(device, timezone);
                   const label = device.revoked ? '解除済み' : '端末を解除';
                   return (
                     <div className="management-row" key={device.device_id}>
                       <div>
                         <strong>{device.display_name}</strong>
-                        <p>{details}</p>
+                        <p>{linkedAt} · <span className="device-number">{numberLabel}</span></p>
                         {!device.revoked && <p>{status}</p>}
+                        {blocked && (
+                          <p className="warning-note">
+                            端末番号で区別できないため解除できません。
+                            <a href="/privacy#contact">お問い合わせ</a>の際は、認証情報・確認コード・読書履歴を送らないでください。
+                          </p>
+                        )}
                       </div>
                       <button
                         className="secondary"
-                        disabled={mutation.busy || device.revoked}
+                        disabled={mutation.busy || device.revoked || blocked}
                         aria-label={`${label}　${device.display_name}　${details}${device.revoked ? '' : '　' + status}`}
                         onClick={() => {
                           mutation.clear();
@@ -189,6 +201,7 @@ export function AccountPage() {
           onConfirm={unlink}
         >
           <p><strong>{confirmation.details}</strong></p>
+          <p>拡張の「連携情報・表示名」または Android の「Account」と端末番号が一致するか確認してください。</p>
           <p>{deviceStatus(confirmation.device, timezone)}</p>
           <p>この端末のサーバー側の認証を無効にします。同期済みの読書履歴は残ります。</p>
           <p className="warning-note">
@@ -261,12 +274,12 @@ export function ReauthenticationPanel() {
       )}
       {params.get('reauth') === 'required' && (
         <p className="warning-note" role="status">
-          本人確認が終わったら、元の操作をもう一度実行してください。
+          本人確認へ進むと未保存の設定は消えます。戻ってから必要な項目だけ選び直してください。
         </p>
       )}
       {params.get('reauthenticated') === '1' && (
         <p className="success-notice" role="status">
-          ✓ 本人確認が完了しました。操作をもう一度実行してください。
+          ✓ 本人確認が完了しました。設定や履歴は変更していません。
         </p>
       )}
       {params.get('reauth_error') && (
@@ -295,6 +308,7 @@ export function ReauthenticationPanel() {
           }}
         >
           <p>共通アカウントの画面で、現在と同じアカウントを選んでください。</p>
+          {privacyPage && <p>未保存の設定は消えます。本人確認の後で必要な項目だけ選び直してください。</p>}
           <p>本人確認だけを行います。戻ってから、削除や設定変更を自分で実行してください。</p>
           <MutationNotice value={mutation} />
         </ConfirmDialog>
@@ -340,8 +354,9 @@ function PairingRequest({ data }: { data: DeviceLink }) {
         <span aria-hidden="true">✓</span>
         <h2>端末の連携を承認しました。</h2>
         <p>{nextStep}</p>
-        <p className="muted">記録を始めるには、アカウントで収集を許可し、端末でも記録に同意します。</p>
-        <Link className="button secondary" to="/app/settings/account">連携端末を確認 →</Link>
+        <p className="muted">記録する場合は「全端末からのクラウド記録」をオンにして「設定を保存」を押し、端末でも記録を許可します。</p>
+        <Link className="button" to="/app/settings/privacy#recording">記録の設定を確認 →</Link>
+        <Link className="button secondary" to="/app/settings/account#devices">連携端末を確認 →</Link>
       </div>
     );
   }

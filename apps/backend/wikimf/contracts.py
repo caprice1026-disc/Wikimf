@@ -169,7 +169,14 @@ class StateInput(StrictModel):
     state: State
 
 
+class VisibilityLimit(StrictModel):
+    profile_public: StrictBool
+    publish_total_time: StrictBool
+    publish_achievements: StrictBool
+
+
 class PrivacyInput(StrictModel):
+    visibility_limit: VisibilityLimit | None = None
     collection_enabled: StrictBool | None = None
     consent_version: Literal["privacy-v1"] | None = None
     profile_public: StrictBool | None = None

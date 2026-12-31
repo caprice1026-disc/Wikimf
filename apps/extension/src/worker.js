@@ -239,6 +239,10 @@ async function pollPairing() {
   await storage.remove(['pairing', 'pairingExpired']);
   return { pending: false, linked: true };
 }
+function deviceNumber(auth) {
+  return auth?.device_id?.toLowerCase().match(/-([a-f0-9]{6})([a-f0-9]{6})$/)?.slice(1).join('-');
+}
+
 async function status() {
   const generation = localGeneration, sequence = controlSequence, applied = appliedControlSequence;
   const stored = await storage.get(['credentials', 'outbox', 'settings', 'syncStatus', 'pairing', 'pairingExpired', 'control']);
@@ -264,6 +268,7 @@ async function status() {
   if (generation !== localGeneration || sequence !== controlSequence || applied !== appliedControlSequence) return status();
   const wall = Date.now(), clockStable = Math.abs(wall - expiryClock.wall - (performance.now() - expiryClock.monotonic)) <= 60000;
   return { linked: !!auth, display_name: authProblem(code) ? undefined : auth?.display_name, recording: options.recording, sendQueued: !!options.sendQueued,
+    device_number: deviceNumber(auth),
     operation_in_progress: unlinking || draining, unlinking,
     recording_enabled: !!auth && !unlinking && options.recording && !recordingBlocked(code) &&
       appliedControlSequence === controlSequence && stored.control?.collection_enabled === true,
@@ -374,10 +379,15 @@ async function pageMessage(message) {
       return status();
     }
     case 'sync': if(message.drain)await drainQueue(auth,generation);else await sync(true, auth, generation); return status();
-    case 'discard.preview':
-      if(!auth)throw new Error('link_required');
-      {const state=await outbox.read();const ids=state.rows.filter(row=>row.owner.user_id===auth.user_id&&row.owner.device_id===auth.device_id).map(row=>row.event.event_id);
-      if(!await currentOwner(auth,generation))throw new Error('queue_changed');return {device_id:auth.device_id,event_ids:ids,queued:ids.length};}
+    case 'discard.preview': {
+      if (!auth) throw new Error('link_required');
+      const state = await outbox.read();
+      const ids = state.rows.filter(row =>
+        row.owner.user_id === auth.user_id && row.owner.device_id === auth.device_id
+      ).map(row => row.event.event_id);
+      if (!await currentOwner(auth, generation)) throw new Error('queue_changed');
+      return { device_id: auth.device_id, device_number: deviceNumber(auth), event_ids: ids, queued: ids.length };
+    }
     case 'discard':
       if (auth) { if(message.expected_device_id&&message.expected_device_id!==auth.device_id)throw new Error('queue_changed');if(await outbox.discard(auth,message.expected_event_ids,()=>currentOwner(auth,generation))===false)throw new Error('queue_changed');if (await recoverQueueProblem()) await notifyStop(); }
       return status();

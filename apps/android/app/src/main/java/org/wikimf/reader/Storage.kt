@@ -16,7 +16,10 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-data class LinkedDevice(val userId: String, val deviceId: String, val token: String, val displayName: String)
+data class LinkedDevice(val userId: String, val deviceId: String, val token: String, val displayName: String) {
+    val number: String get() = deviceId.substringAfterLast('-', missingDelimiterValue = "").lowercase()
+        .takeIf { it.matches(Regex("[0-9a-f]{12}")) }?.chunked(6)?.joinToString("-") ?: "不明"
+}
 
 class Settings(context: Context) {
     private val prefs = context.getSharedPreferences("preferences", Context.MODE_PRIVATE)
@@ -35,9 +38,29 @@ class Settings(context: Context) {
     var dashboardOrigin: String?
         get() = DashboardUrls.base(apiUrl, prefs.getString("dashboard_origin", null), BuildConfig.DEBUG, BuildConfig.ALLOW_LAN_HTTP)
         set(value) { prefs.edit().putString("dashboard_origin", value).apply() }
+    // The old shared local_consent flag cannot identify who opted in.
+    private fun historyOwner(): String? = if (secure.contains("device")) device()?.userId else "guest"
+    private fun historyKey(owner: String) = "history_consent:$owner"
+    fun savesHistory(owner: String) = prefs.getBoolean(historyKey(owner), false)
+    fun needsHistoryChoice(owner: String) =
+        prefs.getBoolean("local_consent", false) && !prefs.contains(historyKey(owner))
+
+    fun setHistoryConsent(owner: String, enabled: Boolean) = recordingLocked {
+        if (historyOwner() != owner) return@recordingLocked
+        prefs.edit().putBoolean(historyKey(owner), enabled).apply()
+    }
+
     var localConsent: Boolean
-        get() = prefs.getBoolean("local_consent", false)
-        set(value) { prefs.edit().putBoolean("local_consent", value).apply() }
+        get() = historyOwner()?.let(::savesHistory) == true
+        set(value) { historyOwner()?.let { setHistoryConsent(it, value) } }
+
+    fun rememberArticle(store: LocalStore, owner: String?, kind: String, entry: HistoryEntry) = recordingLocked {
+        if (owner != null && historyOwner() == owner && savesHistory(owner)) {
+            store.remember(owner, kind, entry)
+        }
+    }
+
+    fun historyOwnerAtNavigation() = recordingLocked { historyOwner()?.takeIf(::savesHistory) }
     var cloudConsent: Boolean
         get() = prefs.getBoolean("cloud_consent", false)
         set(value) = recordingLocked { if (value != cloudConsent) controlOrder.invalidate(); prefs.edit().putBoolean("cloud_consent", value).apply() }

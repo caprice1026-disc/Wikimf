@@ -23,6 +23,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
@@ -35,6 +39,35 @@ import org.json.JSONObject
 import org.json.JSONTokener
 import java.util.UUID
 
+// Reader chrome stays light. Wikipedia controls the document's own colors.
+internal val ReaderColors = lightColorScheme(
+    primary = Color(0xFF156A4D), onPrimary = Color.White,
+    primaryContainer = Color(0xFFD9F2E5), onPrimaryContainer = Color(0xFF103F30),
+    secondary = Color(0xFF376652), onSecondary = Color.White,
+    secondaryContainer = Color(0xFFD9F2E5), onSecondaryContainer = Color(0xFF103F30),
+    background = Color(0xFFFAFCF9), onBackground = Color(0xFF182720),
+    surface = Color(0xFFFAFCF9), onSurface = Color(0xFF182720),
+    surfaceTint = Color(0xFF156A4D), surfaceVariant = Color(0xFFEBF4ED),
+    onSurfaceVariant = Color(0xFF3C5046), outline = Color(0xFF65776D),
+    surfaceContainer = Color(0xFFF0F6F1), surfaceContainerHigh = Color(0xFFF0F6F1),
+    surfaceContainerHighest = Color(0xFFE7F0E9), error = Color(0xFFA32625)
+)
+
+@Composable
+private fun HistoryArrow(back: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val name = if (back) "戻る" else "進む"
+    IconButton(onClick, Modifier.size(48.dp).semantics { contentDescription = name }, enabled = enabled) {
+        val ink = LocalContentColor.current
+        androidx.compose.foundation.Canvas(Modifier.size(24.dp)) {
+            val step = size.width * (if (back) 0.15f else -0.15f)
+            val tip = center.copy(x = center.x - step)
+            for (dy in listOf(-1f, 1f)) {
+                drawLine(ink, tip, center.copy(x = center.x + step, y = center.y + size.height * 0.3f * dy), 2.dp.toPx())
+            }
+        }
+    }
+}
+
 class MainActivity : ComponentActivity() {
     private lateinit var reader: ReaderController
     private var foreground by mutableStateOf(false)
@@ -46,7 +79,7 @@ class MainActivity : ComponentActivity() {
         val lightBar = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
         enableEdgeToEdge(statusBarStyle = lightBar, navigationBarStyle = lightBar)
         savedWebView = savedInstanceState?.getBundle("reader")
-        setContent { MaterialTheme { App() } }
+        setContent { MaterialTheme(colorScheme = ReaderColors) { App() } }
     }
     override fun onResume() { super.onResume(); foreground = true; if (::reader.isInitialized) { reader.webView?.onResume(); reader.activeChanged() }; SyncEngine.schedule(applicationContext) }
     override fun onPause() { foreground = false; if (::reader.isInitialized) { reader.activeChanged(); reader.webView?.onPause() }; super.onPause() }
@@ -86,7 +119,7 @@ class MainActivity : ComponentActivity() {
         }
         fun openBrowser(url: String) { controller.activeChanged(false); runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }.onFailure { message = "ブラウザを開けませんでした" } }
         fun openArticle(hit: HistoryEntry, searched: Boolean) {
-            if (searched && settings.localConsent) store.remember(owner, "searched", hit)
+            if (searched) settings.rememberArticle(store, owner, "searched", hit)
             search = false; tab = "reader"; controller.webView?.loadUrl(hit.url)
         }
         Scaffold(bottomBar = {
@@ -111,17 +144,19 @@ class MainActivity : ComponentActivity() {
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TextButton(enabled = controller.canBack, onClick = { controller.webView?.goBack() }) { Text("← 戻る") }
-                    TextButton(enabled = controller.canForward, onClick = { controller.webView?.goForward() }) { Text("進む →") }
+                    HistoryArrow(back = true, enabled = controller.canBack) { controller.webView?.goBack() }
+                    HistoryArrow(back = false, enabled = controller.canForward) { controller.webView?.goForward() }
                     FilledTonalButton(
                         onClick = {
                             settings.language = UrlPolicy.wiki(controller.url) ?: settings.language
                             search = true
                         },
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
                     ) { Text("検索") }
                     Box {
-                        TextButton(onClick = { menu = true }) { Text("メニュー") }
+                        TextButton(onClick = { menu = true }, modifier = Modifier.heightIn(min = 48.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp)) { Text("メニュー") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(text = { Text("Wikipediaホームへ") }, enabled = controller.webView != null, onClick = { menu = false; controller.goHome() })
                             DropdownMenuItem(text = { Text("再読み込み") }, onClick = { menu = false; if (controller.crashed) { renderGeneration++; controller.crashed = false } else controller.webView?.reload() })
@@ -180,7 +215,53 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@Composable private fun SearchScreen(
+@Composable
+private fun SearchControls(
+    input: TextFieldValue,
+    language: String,
+    onInput: (TextFieldValue) -> Unit,
+    onSearch: () -> Unit,
+    onLanguage: (String) -> Unit,
+    onClose: () -> Unit
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        HistoryArrow(back = true, enabled = true, onClick = onClose)
+        OutlinedTextField(
+            value = input,
+            onValueChange = onInput,
+            label = { Text("検索語") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+            modifier = Modifier.weight(1f),
+            trailingIcon = {
+                IconButton(onClick = { onInput(TextFieldValue("")) }, modifier = Modifier.size(48.dp)) {
+                    Text("×", Modifier.clearAndSetSemantics { contentDescription = "検索語を消去" })
+                }
+            }
+        )
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("jawiki" to "日本語", "enwiki" to "英語").forEach { (wiki, name) ->
+            val selected = language == wiki
+            FilterChip(
+                selected = selected,
+                onClick = { onLanguage(wiki) },
+                label = { Text(name) },
+                leadingIcon = if (selected) ({ Text("✓", Modifier.clearAndSetSemantics {}) }) else null
+            )
+        }
+    }
+    val edition = if (language == "jawiki") "日本語版" else "英語版"
+    Text("${edition}を検索", style = MaterialTheme.typography.titleSmall)
+    if (input.text.isBlank()) {
+        Text("候補を表示するため入力中の語を Wikipedia に送ります。アプリは入力語を端末に保存しません。",
+            style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun SearchScreen(
     settings: Settings, store: LocalStore, owner: String, scope: CoroutineScope,
     onClose: () -> Unit, onChoose: (HistoryEntry) -> Unit, onExternal: (String) -> Unit
 ) {
@@ -196,7 +277,13 @@ class MainActivity : ComponentActivity() {
     fun request(immediate: Boolean = false) {
         requestJob?.cancel()
         val request = gate.next(language, input.text, full)
-        if (input.composition != null || request.query.isEmpty()) { gate.cancel(); loading = false; error = null; hits = emptyList(); return }
+        if (input.composition != null || request.query.isEmpty()) {
+            gate.cancel()
+            loading = false
+            error = null
+            hits = emptyList()
+            return
+        }
         requestJob = scope.launch {
             if (!immediate) delay(300)
             if (!gate.current(request)) return@launch
@@ -206,7 +293,15 @@ class MainActivity : ComponentActivity() {
                 if (gate.current(request)) { hits = result; loading = false }
             } catch (failure: Exception) {
                 if (failure is CancellationException) throw failure
-                if (gate.current(request)) { error = if (failure is ApiFailure && failure.code == 429) "検索が一時的に制限されています。再試行すると待ち時間後に検索します" else if (failure is ApiFailure) "Wikipedia検索エラー (${failure.code})" else "オフラインまたは通信エラー"; loading = false; hits = emptyList() }
+                if (gate.current(request)) {
+                    error = when {
+                        failure !is ApiFailure -> "オフラインまたは通信エラー"
+                        failure.code == 429 -> "検索が一時的に制限されています。再試行すると待ち時間後に検索します"
+                        else -> "Wikipedia検索エラー (${failure.code})"
+                    }
+                    loading = false
+                    hits = emptyList()
+                }
             }
         }
     }
@@ -214,19 +309,26 @@ class MainActivity : ComponentActivity() {
     DisposableEffect(Unit) { onDispose { requestJob?.cancel(); gate.cancel() } }
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.padding(12.dp)) {
-            Row {
-                TextButton(onClick = onClose) { Text("←") }
-                OutlinedTextField(value = input, onValueChange = { input = it; full = false }, label = { Text("Wikipediaを検索") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { full = true; request(true) }), modifier = Modifier.weight(1f),
-                    trailingIcon = { TextButton(onClick = { input = TextFieldValue(""); gate.cancel(); requestJob?.cancel(); hits = emptyList(); error = null; loading = false }) { Text("×") } })
-            }
-            Row { listOf("jawiki" to "日本語", "enwiki" to "English").forEach { (wiki, name) -> FilterChip(selected = language == wiki, onClick = { language = wiki; settings.language = wiki }, label = { Text(name) }, modifier = Modifier.padding(end = 8.dp)) } }
+            SearchControls(
+                input, language,
+                onInput = {
+                    input = it
+                    full = false
+                    if (it.text.isEmpty()) {
+                        gate.cancel()
+                        requestJob?.cancel()
+                    }
+                },
+                onSearch = { full = true; request(true) },
+                onLanguage = { language = it; settings.language = it },
+                onClose = onClose
+            )
             if (input.text.isBlank()) {
                 val viewed = remember(owner, language, historyGeneration) { store.history(owner, "viewed", language) }
                 val searched = remember(owner, language, historyGeneration) { store.history(owner, "searched", language) }
                 LazyColumn {
-                    if (!settings.localConsent) item {
-                        Text("履歴を残すには Account で「端末内の記事履歴を保存」をオンにしてください。入力語は保存しません。",
+                    if (!settings.savesHistory(owner)) item {
+                        Text("履歴を残すには Account で「端末内の記事履歴を保存」をオンにしてください。",
                             Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.bodyMedium)
                     } else if (viewed.isEmpty() && searched.isEmpty()) item {
                         Text("記事を開くと、この言語の履歴がここに表示されます。", Modifier.padding(vertical = 12.dp))
@@ -248,11 +350,31 @@ class MainActivity : ComponentActivity() {
             } else {
                 Text(if (full) "本文を含む検索結果" else "タイトル候補", Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.titleMedium)
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-                if (error != null) { Text(error!!); TextButton(onClick = { request(true) }) { Text("再試行") }; TextButton(onClick = { onExternal("https://${if (language == "jawiki") "ja" else "en"}.wikipedia.org/w/index.php?search=" + java.net.URLEncoder.encode(input.text.trim(), "UTF-8")) }) { Text("Wikipedia本家の検索を開く") } }
-                else if (!loading && hits.isEmpty() && input.composition == null) Text("結果はありません")
+                if (error != null) {
+                    Text(error.orEmpty())
+                    TextButton(onClick = { request(true) }) { Text("再試行") }
+                    TextButton(onClick = {
+                        val wiki = if (language == "jawiki") "ja" else "en"
+                        val query = java.net.URLEncoder.encode(input.text.trim(), "UTF-8")
+                        onExternal("https://${wiki}.wikipedia.org/w/index.php?search=$query")
+                    }) { Text("Wikipedia本家の検索を開く") }
+                } else if (!loading && hits.isEmpty() && input.composition == null) {
+                    Text("結果はありません")
+                }
                 LazyColumn(Modifier.weight(1f)) {
-                    items(hits) { hit -> TextButton(onClick = { onChoose(hit) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Column(Modifier.fillMaxWidth()) { Text(hit.title); hit.description?.let { Text(it, maxLines = 2, style = MaterialTheme.typography.bodySmall) } } } }
-                    if (!full) item { TextButton(onClick = { full = true; request(true) }, modifier = Modifier.fillMaxWidth()) { Text("「${input.text.trim()}」で本文も検索する") } }
+                    items(hits) { hit ->
+                        TextButton(onClick = { onChoose(hit) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                            Column(Modifier.fillMaxWidth()) {
+                                Text(hit.title)
+                                hit.description?.let { Text(it, maxLines = 2, style = MaterialTheme.typography.bodySmall) }
+                            }
+                        }
+                    }
+                    if (!full) item {
+                        TextButton(onClick = { full = true; request(true) }, modifier = Modifier.fillMaxWidth()) {
+                            Text("「${input.text.trim()}」で本文も検索する")
+                        }
+                    }
                 }
             }
         }
@@ -267,7 +389,11 @@ internal class ReaderController(
     var webView: WebView? = null
     var canBack by mutableStateOf(false)
     var canForward by mutableStateOf(false)
-    var status by mutableStateOf("")
+    private var issue by mutableStateOf("")
+    private var recordingNotice by mutableStateOf("")
+    val status: String get() = issue.ifBlank { recordingNotice }
+    private var historyOwner: String? = null
+    private var queueFull = false
     var stateLabel by mutableStateOf("")
     var crashed by mutableStateOf(false)
     var url: String = ""
@@ -327,14 +453,34 @@ internal class ReaderController(
                     if (currentArticle != null) event.put("article_id", currentArticle.getString("article_id")).put("wiki", currentArticle.getString("wiki")).put("page_id", currentArticle.getLong("page_id"))
                     store.enqueue(device, event, if (currentArticle == null) this@ReaderController.url.substringBefore('#') else null)
                 } ?: return@addWebMessageListener
-                if (!accepted) { this@ReaderController.settings.paused = true; status = "未送信キュー上限に達したため記録を停止しました"; activeChanged(false) }
+                if (!accepted) {
+                    queueFull = true
+                    this@ReaderController.settings.paused = true
+                    activeChanged(false)
+                }
                 else SyncEngine.schedule(activity.applicationContext)
                 if (event.getString("type") != "session.opened" && article != null) refreshState()
                 changed()
             }
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = if (request.isForMainFrame) route(request.url.toString(), request.hasGesture()) else false
-                override fun onPageStarted(view: WebView, nextUrl: String?, favicon: Bitmap?) { if (view !== webView) return; stop("navigate"); pageReady = false; domEligible = false; domPageId = 0; resolveJob?.cancel(); pageGeneration++; article = null; articleDevice = null; articleId = null; stateLabel = ""; this@ReaderController.url = nextUrl ?: ""; history(view) }
+                override fun onPageStarted(view: WebView, nextUrl: String?, favicon: Bitmap?) {
+                    if (view !== webView) return
+                    stop("navigate")
+                    historyOwner = this@ReaderController.settings.historyOwnerAtNavigation()
+                    pageReady = false
+                    domEligible = false
+                    domPageId = 0
+                    resolveJob?.cancel()
+                    pageGeneration++
+                    article = null
+                    articleDevice = null
+                    articleId = null
+                    stateLabel = ""
+                    issue = ""
+                    this@ReaderController.url = nextUrl ?: ""
+                    history(view)
+                }
                 override fun onPageFinished(view: WebView, nextUrl: String?) {
                     if (view !== webView) return
                     this@ReaderController.url = nextUrl ?: ""; history(view)
@@ -345,7 +491,10 @@ internal class ReaderController(
                         val metadata = runCatching { JSONObject(JSONTokener(raw).nextValue() as String) }.getOrNull() ?: return@evaluateJavascript
                         if (view !== webView || generation != pageGeneration || metadata.optInt("ns", -1) != 0 || metadata.optBoolean("disambiguation") || !UrlPolicy.measurable(this@ReaderController.url)) return@evaluateJavascript
                         domEligible = true; domPageId = metadata.optLong("id")
-                        if (this@ReaderController.settings.localConsent) store.remember(this@ReaderController.settings.device()?.userId ?: "guest", "viewed", HistoryEntry(UrlPolicy.wiki(this@ReaderController.url)!!, "", metadata.getString("title"), metadata.optLong("id").takeIf { it > 0 }, this@ReaderController.url))
+                        val address = this@ReaderController.url
+                        val entry = HistoryEntry(UrlPolicy.wiki(address)!!, "", metadata.getString("title"),
+                            metadata.optLong("id").takeIf { it > 0 }, address)
+                        this@ReaderController.settings.rememberArticle(store, historyOwner, "viewed", entry)
                         resolveJob = scope.launch {
                             if (!active() || this@ReaderController.settings.paused || !this@ReaderController.settings.cloudConsent || !this@ReaderController.settings.serverEnabled || this@ReaderController.settings.device() == null) return@launch
                             val device = this@ReaderController.settings.device() ?: return@launch
@@ -357,15 +506,15 @@ internal class ReaderController(
                             article = resolved; articleDevice = device
                             articleId = article?.optString("article_id")
                             refreshState()
-                            if (article?.optBoolean("trackable") == false) { status = "このページは読書計測の対象外です"; return@launch }
+                            if (article?.optBoolean("trackable") == false) { issue = "このページは読書計測の対象外です"; return@launch }
                             if (article == null) articleId = null
                             start(metadata.optLong("id"))
                         }
                     }
-                    if (!bridgeEnabled) status = "このWebViewは安全な計測接続に対応していません。Readerは利用できます"
+                    if (!bridgeEnabled) issue = "このWebViewは安全な計測接続に対応していません。Readerは利用できます"
                 }
                 override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) { history(view) }
-                override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: android.net.http.SslError) { handler.cancel(); status = "安全な接続を確認できませんでした" }
+                override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: android.net.http.SslError) { handler.cancel(); issue = "安全な接続を確認できませんでした" }
                 override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean { stop("pause"); resolveJob?.cancel(); deletionResumeJob?.cancel(); pageGeneration++; pageReady = false; domEligible = false; crashed = true; view.destroy(); webView = null; changed(); return true }
             }
             webChromeClient = object : WebChromeClient() {
@@ -405,7 +554,7 @@ internal class ReaderController(
         if (cutoff != null && System.currentTimeMillis() <= cutoff) {
             deletionResumeJob?.cancel()
             deletionResumeJob = scope.launch { delay(cutoff - System.currentTimeMillis() + 1); activeChanged() }
-            status = "削除済み履歴の再送を防ぐため、記録の再開を待っています"
+            recordingNotice = "削除済み履歴の再送を防ぐため、記録の再開を待っています"
             return
         }
         val enabled = (force ?: active()) && settings.cloudConsent && settings.serverEnabled && !settings.paused && settings.device() != null
@@ -423,13 +572,18 @@ internal class ReaderController(
                 article = resolved; articleDevice = device; articleId = resolved.optString("article_id")
                 refreshState()
                 if (resolved.optBoolean("trackable")) start(domPageId)
-                else status = "このページは読書計測の対象外です"
+                else issue = "このページは読書計測の対象外です"
             }
         }
         if (!enabled && hostActive) { hostActive = false; webView?.evaluateJavascript("window.WKMF_NATIVE?.setActive(false)", null) }
         else if (enabled && contextStarted && !hostActive) { hostActive = true; webView?.requestFocus(); webView?.evaluateJavascript("window.WKMF_NATIVE?.setActive(true)", null) }
         else if (enabled && pageReady && domEligible && resolveJob?.isActive != true && article?.optBoolean("trackable") != false) start(domPageId)
-        if (bridgeEnabled && !enabled) status = recordingStatusMessage(settings.device() != null, settings.cloudConsent, settings.serverEnabled, settings.paused)
+        if (!settings.paused) queueFull = false
+        if (bridgeEnabled) recordingNotice = when {
+            queueFull -> "未送信キュー上限に達したため記録を停止しました"
+            enabled -> ""
+            else -> recordingStatusMessage(settings.device() != null, settings.cloudConsent, settings.serverEnabled, settings.paused)
+        }
     }
     private fun start(fallbackPageId: Long = domPageId) {
         if (contextStarted || !pageReady || !bridgeEnabled || !active() || !settings.cloudConsent || !settings.serverEnabled || settings.paused || !UrlPolicy.measurable(url)) return
@@ -442,12 +596,12 @@ internal class ReaderController(
         val session = guard.reset()
         val descriptor = article ?: JSONObject().put("article_id", JSONObject.NULL).put("wiki", UrlPolicy.wiki(url)).put("page_id", fallbackPageId)
         val context = JSONObject().put("article", descriptor).put("deviceId", device.deviceId).put("source", "android_reader").put("epoch", settings.epoch).put("sessionId", session).put("active", true)
-        val bundle = runCatching { activity.assets.open("android-tracker.js").bufferedReader().use { it.readText() } }.getOrElse { status = "同梱trackerがありません。計測停止中"; return }
+        val bundle = runCatching { activity.assets.open("android-tracker.js").bufferedReader().use { it.readText() } }.getOrElse { issue = "同梱trackerがありません。計測停止中"; return }
         contextStarted = true
         hostActive = true
         webView?.requestFocus()
         webView?.evaluateJavascript("window.WKMF_CONTEXT=$context;\n$bundle", null)
-        status = ""
+        recordingNotice = ""
     }
     fun goHome() {
         val view = webView ?: return

@@ -42,6 +42,21 @@ Routes include `/app`, `/app/library`, `/app/activity`, `/app/stats`, `/app/arti
 
 ## Browser checks
 
+Use a current browser with CSS container queries for the full responsive layout.
+The build retains traditional max-width media queries for basic navigation in older
+viewers. The CSS target does not guarantee compatibility with older JavaScript engines.
+
+For privacy settings, also check an interrupted PATCH. Compare the server's current
+visibility with the selected draft, including any previously enabled sharing options.
+Rechecking is read-only. Recovery requires a fresh confirmation or an explicit save.
+Switching accounts or completing reauthentication must never submit the draft.
+
+Ship the API and Dashboard from the same Web release. If switching separately,
+update the API first, then reload the Dashboard. Older clients still work but
+cannot guard against concurrent visibility changes. An older API may reject
+`visibility_limit` with 422. Never retry without the check. A 409 means the
+update was refused. Read the current settings and review the preview again.
+
 With the dev server running and Google Chrome installed, run both checks.
 
 ```powershell

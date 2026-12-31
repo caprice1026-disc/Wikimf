@@ -13,9 +13,13 @@ from .articles import APIError
 CLOCK_SKEW = timedelta(minutes=5)
 
 
-def lock_user(db, user_id):
+def lock_user(db, user_id, *, shared=False):
     # PostgreSQL row locks coordinate ingestion, privacy changes, deletion and revocation.
-    user = db.scalar(select(User).where(User.id == user_id).with_for_update().execution_options(populate_existing=True))
+    user = db.scalar(
+        select(User).where(User.id == user_id)
+        .with_for_update(read=shared)
+        .execution_options(populate_existing=True)
+    )
     if user is None:
         raise APIError("authentication_required", 401)
     return user

@@ -47,7 +47,7 @@ internal fun previousSyncNote(saved: String, queued: Int): String? =
 
 internal fun recordingStatusMessage(linked: Boolean, cloudConsent: Boolean, serverEnabled: Boolean, paused: Boolean): String = when {
     paused -> "記録一時停止中"
-    !linked -> "ゲストで読めます。クラウドに記録するには Account で端末を連携してください。"
+    !linked -> "ゲストで閲覧中。Account で端末を連携できます。"
     !cloudConsent -> "端末は連携済みです。記録するには Account で「クラウド読書記録に同意」をオンにしてください。"
     !serverEnabled -> WEB_RECORDING_STEPS
     else -> ""

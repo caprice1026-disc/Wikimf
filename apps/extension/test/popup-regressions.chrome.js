@@ -12,7 +12,12 @@ const context=await browser.newContext({viewport:{width:360,height:600}});
 const output=new URL('../.browser-tests/',import.meta.url);await mkdir(output,{recursive:true});
 const screenshotPath=name=>fileURLToPath(new URL(name,output));
 const results=[];
-const state={linked:true,display_name:'Fixture account',recording:false,recording_enabled:false,sendQueued:false,queued:0,rejected:0,discarded:0,sync:'idle',pairing:null,current_article:null,dashboard_url:'https://dashboard.fixture'};
+const state = {
+  linked: true, display_name: '試用ユーザー', device_number: '111111-abcdef',
+  recording: false, recording_enabled: false, sendQueued: false, queued: 0,
+  rejected: 0, discarded: 0, sync: 'idle', pairing: null, current_article: null,
+  dashboard_url: 'https://dashboard.fixture',
+};
 async function pageFor(overrides={},options={}) {
   const page=await context.newPage();
   await page.addInitScript(({initial,options})=>{
@@ -46,9 +51,13 @@ async function pageFor(overrides={},options={}) {
       }
       if(message.type==='sync'){
         if(q.options.delaySync)await new Promise(done=>{q.release=done;});
+        if (q.options.webPaused) {
+          q.state.sync = 'server_paused';
+          return {};
+        }
         q.state.queued=0;q.state.sync='synced';
       }
-      if(message.type==='discard.preview')return {queued:q.state.queued,event_ids:Array.from({length:q.state.queued},(_,i)=>'event-'+i),device_id:'fixture-device',user_id:'fixture-user'};
+      if(message.type==='discard.preview')return {queued:q.state.queued,event_ids:Array.from({length:q.state.queued},(_,i)=>'event-'+i),device_id:'fixture-device',user_id:'fixture-user',device_number:q.state.device_number};
       if (message.type === 'discard' || message.type === 'logout') {
         q.lastAction = message;
         if (q.options.queueChanged) return { error: 'queue_changed' };
@@ -74,6 +83,7 @@ try {
     for(const id of ['recording','sendQueued','sync','discard','logout','logoutDiscard'])assert.equal(await page.locator('#'+id).isVisible(),false,id);
     assert.equal(await page.locator('#pair').isVisible(),true);
     assert.equal(await page.locator('#article').isVisible(),false);
+    assert.match(await page.locator('#intro').innerText(), /記事・読書時間・読んだ範囲/);
     await page.screenshot({path:screenshotPath('popup-unlinked-current.png')});
     await page.locator('#accountInfo>summary').press('Enter');
     assert.match(await page.locator('main').innerText(),/共通ユーザーID（@ID）は作成後に変更できません。プロフィールで本人が変更できるのは表示名だけです。/);
@@ -136,19 +146,27 @@ try {
     return page;
   });
   await check('discard-confirmation-names-count-and-cancel-retains-data',async()=>{
-    const page=await pageFor({queued:8,rejected:1});
+    const page=await pageFor({queued:8,rejected:1,device_number:'111111-abcdef'});
+    await page.locator('#accountInfo>summary').click();
+    assert.equal(await page.locator('#deviceNumber').innerText(), '端末番号 111111-abcdef');
+    assert.equal(await page.locator('#compareDevice').getAttribute('href'), 'https://dashboard.fixture/app/settings/account#devices');
     await page.locator('#dataOperations>summary').click();
+    assert.equal(await page.locator('#unlinkNumber').innerText(), '端末番号 111111-abcdef');
     for (const [id, key] of [['discard', 'Enter'], ['logoutDiscard', 'Escape']]) {
       await page.locator('#' + id).press('Enter');
       await page.locator('#cancelDiscard:focus').waitFor();
       const dialog = page.getByRole('dialog');
       assert.match(await dialog.innerText(), /未送信 8 件.*破棄/);
+      assert.equal(await page.locator('#discardNumber').innerText(), '端末番号 111111-abcdef');
       assert.match(await dialog.innerText(), /このブラウザー.*元に戻せません/);
       if (id === 'logoutDiscard') assert.match(await dialog.innerText(), /連携解除/);
+      else await page.screenshot({ path: screenshotPath('popup-cancel-before.png') });
       await page.keyboard.press(key);
       await dialog.waitFor({ state: 'hidden' });
       assert.equal(await page.evaluate(() => document.activeElement.id), id);
       assert.equal(await page.evaluate(() => globalThis.qa.state.queued), 8);
+      assert.equal(await page.locator('#recording').isChecked(), false);
+      assert.equal(await page.locator('#sendQueued').isChecked(), false);
       assert.equal(await page.evaluate(() => globalThis.qa.lastAction), undefined);
     }
     return page;
@@ -171,11 +189,45 @@ try {
     assert.equal(await page.evaluate(() => globalThis.qa.state.linked), true);
     return page;
   });
+  await check('first-link-prioritizes-recording-without-claiming-a-sync', async () => {
+    const page = await pageFor({ sendQueued: true });
+    assert.doesNotMatch(await page.locator('#status').innerText(), /完了/);
+    assert.match(await page.locator('#sendHint').innerText(), /新しく記録するには/);
+    assert.equal(await page.locator('#sync.primary').count(), 0);
+    assert.equal(await page.locator('#recordingChoice.recommended').count(), 1);
+    assert.equal(await page.locator('#recording').isChecked(), false);
+    assert.equal(await page.locator('#sendQueued').isChecked(), true);
+    const box = await page.locator('#sendQueued').boundingBox();
+    assert.ok(box.y + box.height <= 600);
+    await page.screenshot({ path: screenshotPath('popup-just-linked.png') });
+    return page;
+  });
+  await check('paused-web-keeps-eight-and-explains-how-to-recheck', async () => {
+    const page = await pageFor({ queued: 8 }, { webPaused: true });
+    await page.locator('#sync.primary').click();
+    await page.getByText(/前回の同期時は Web で記録が停止中/).waitFor();
+    assert.doesNotMatch(await page.locator('#sendHint').innerText(), /分だけ送れます/);
+    assert.match(await page.locator('#sendHint').innerText(), /保存.*今すぐ同期.*再確認/);
+    assert.equal(await page.evaluate(() => globalThis.qa.state.queued), 8);
+    await page.screenshot({ path: screenshotPath('popup-paused.png') });
+    await page.evaluate(() => { globalThis.qa.options.webPaused = false; });
+    await page.locator('#sync').click();
+    await page.getByText(/未送信 0 件.*前回送信完了/).waitFor();
+    assert.equal(await page.locator('#recording').isChecked(), false);
+    assert.equal(await page.locator('#sendQueued').isChecked(), false);
+    await page.screenshot({ path: screenshotPath('popup-sent.png') });
+    return page;
+  });
   await check('stopped-queue-guides-manual-send-and-keeps-primary-actions-visible', async () => {
     const page = await pageFor({ queued: 8 });
     const status = page.locator('#status');
     assert.match(await status.innerText(), /新しい記録: OFF.*未送信 8 件.*自動送信OFF.*今すぐ同期/);
     assert.doesNotMatch(await status.innerText(), /同期待ち/);
+    assert.match(await page.locator('#sendHint').innerText(), /オフのまま、保存済みの分だけ/);
+    assert.doesNotMatch(await page.locator('#linkedControls').innerText(), /次にこの端末で記録を許可/);
+    for (const id of ['recording', 'sendQueued']) {
+      assert.ok((await page.locator('#' + id).locator('..').boundingBox()).height >= 44);
+    }
     assert.equal(await page.locator('#counts').isVisible(), false);
     assert.equal(await page.locator('#identity').isVisible(), false);
     const settings = page.locator('#recordingSettings');
@@ -231,7 +283,7 @@ try {
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
     await page.screenshot({path:screenshotPath('popup-zoom-current.png'),fullPage:true});
     await page.locator('#recordingSettings').focus();
-    for (const id of ['recording', 'sendQueued', 'sync']) {
+    for (const id of ['sync', 'recording', 'sendQueued']) {
       await page.keyboard.press('Tab');
       const control = page.locator('#' + id + ':focus');
       await control.waitFor();
@@ -253,13 +305,14 @@ try {
     await page.locator('#code').waitFor();
     const pair = await page.locator('#pair').boundingBox();
     assert.ok(pair.y + pair.height <= 600);
-    for (const zoom of [1, 2]) {
+    for (const [width, zoom] of [[360, 1], [360, 2], [320, 1], [320, 2]]) {
+      await page.setViewportSize({ width, height: 600 });
       await page.evaluate(scale => { document.documentElement.style.zoom = scale; }, zoom);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
       assert.ok(await page.locator('#code').evaluate(node => node.offsetHeight <= Math.ceil(parseFloat(getComputedStyle(node).lineHeight))));
       const confirm = await page.locator('#pair').boundingBox();
       assert.ok(confirm.y + confirm.height <= 600, JSON.stringify(confirm));
-      await page.screenshot({ path: screenshotPath('popup-pending-' + zoom + '.png') });
+      await page.screenshot({ path: screenshotPath('popup-pending-' + width + '-' + zoom + '.png') });
       await page.locator('#code').focus();
       await page.keyboard.press('Tab');
       await page.locator('#pair:focus').waitFor();

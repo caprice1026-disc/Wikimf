@@ -38,7 +38,7 @@ class PendingRecordUiRegressionTest {
         return null
     }
     private fun text(label:String)=instrumentation.uiAutomation.rootInActiveWindow?.let { root ->
-        find(root) { it.text?.toString()?.contains(label)==true }
+        find(root) { it.text?.toString()?.contains(label)==true || it.contentDescription?.toString()==label }
     }
     private fun await(message:String, condition:()->Boolean) {
         repeat(100) { if(condition())return;Thread.sleep(100) }
@@ -70,7 +70,7 @@ class PendingRecordUiRegressionTest {
         await("Clickable target unavailable: $label") {
             // Account also has a non-clickable page heading; choose an actual action.
             var node=instrumentation.uiAutomation.rootInActiveWindow?.let { root -> find(root) { candidate ->
-                if(candidate.text?.toString()!=label) false else {
+                if(candidate.text?.toString()!=label && candidate.contentDescription?.toString()!=label) false else {
                     var parent:AccessibilityNodeInfo?=candidate
                     while(parent!=null&&!parent.isClickable)parent=parent.parent
                     parent?.isEnabled==true
@@ -146,7 +146,7 @@ class PendingRecordUiRegressionTest {
         }
     }
     private fun account(f:Fixture,activity:MainActivity) {
-        instrumentation.runOnMainSync { activity.setContent { MaterialTheme {
+        instrumentation.runOnMainSync { activity.setContent { MaterialTheme(colorScheme = ReaderColors) {
             AccountScreen(instrumentation.targetContext.createDeviceProtectedStorageContext(),f.settings,f.store,f.device,rememberCoroutineScope(),openBrowser={},changed={},logout={})
         } } }
         bringForward(activity)
@@ -244,6 +244,106 @@ class PendingRecordUiRegressionTest {
         } finally { f.store.clearHistory(other) }
     }
 
+    @Test fun historyConsentFollowsTheReaderAndRejectsLatePageCallbacks() = fixture { f, _ ->
+        val settings = f.settings
+        val prefs = instrumentation.targetContext.createDeviceProtectedStorageContext()
+            .getSharedPreferences("preferences", android.content.Context.MODE_PRIVATE)
+        val old = prefs.all["local_consent"] as? Boolean
+        val first = f.device.userId
+        val second = f.other.userId
+        val entry = f.store.history(first, "recent", "enwiki").single()
+        try {
+            prefs.edit().putBoolean("local_consent", true).apply()
+            settings.unlink()
+            assertFalse(settings.localConsent)
+            settings.localConsent = true
+            val guest = settings.historyOwnerAtNavigation()
+            assertEquals("guest", guest)
+            settings.saveDevice(f.other)
+            assertFalse("Legacy opt-in cannot authorize a new user", settings.localConsent)
+            assertTrue(settings.needsHistoryChoice(second))
+            val beforeConsent = settings.historyOwnerAtNavigation()
+            settings.setHistoryConsent(first, false)
+            assertTrue(settings.savesHistory(first))
+            settings.localConsent = true
+            settings.rememberArticle(f.store, guest, "viewed", entry)
+            settings.rememberArticle(f.store, beforeConsent, "viewed", entry)
+            assertTrue(f.store.history(second, "viewed", "enwiki").isEmpty())
+            assertTrue(f.store.history("guest", "viewed", "enwiki").isEmpty())
+            val loading = settings.historyOwnerAtNavigation()
+            settings.paused = true
+            settings.rememberArticle(f.store, loading, "searched", entry)
+            assertEquals(1, f.store.history(second, "searched", "enwiki").size)
+            settings.localConsent = false
+            settings.rememberArticle(f.store, loading, "viewed", entry)
+            settings.saveDevice(f.device.copy(deviceId = UUID.randomUUID().toString()))
+            assertTrue(settings.localConsent)
+            settings.rememberArticle(f.store, loading, "viewed", entry)
+            assertTrue(f.store.history(first, "viewed", "enwiki").isEmpty())
+            assertEquals(entry, f.store.history(first, "recent", "enwiki").single())
+            settings.saveDevice(f.other)
+            assertFalse(settings.localConsent)
+            assertTrue(f.store.history(second, "viewed", "enwiki").isEmpty())
+            settings.unlink()
+            assertTrue(settings.localConsent)
+        } finally {
+            f.store.clearHistory(second)
+            val edit = prefs.edit()
+            if (old == null) edit.remove("local_consent") else edit.putBoolean("local_consent", old)
+            edit.apply()
+        }
+    }
+
+    @Test fun searchShowsEditionAndExplainsSuggestionsBeforeInput() = fixture(appOwned = true) { f, activity ->
+        val language = f.settings.language
+        try {
+            bringForward(activity)
+            click("検索")
+            show("入力中の語を Wikipedia に送ります")
+            show("入力語を端末に保存しません")
+            show("検索語を消去")
+            for ((label, wiki) in listOf("日本語" to "jawiki", "英語" to "enwiki")) {
+                click(label)
+                await("The selected edition must be visible") {
+                    text("${label}版を検索") != null && f.settings.language == wiki
+                }
+            }
+            click("戻る")
+            await("Search did not close") { text("メニュー") != null }
+        } finally {
+            f.settings.language = language
+        }
+    }
+
+    @Test fun deviceNumberAndLocalHistorySwitchFollowAccount() = fixture(appOwned = true) { f, activity ->
+        val id = "30000000-0000-4000-8000-111111abcdef"
+        assertEquals("111111-abcdef", f.device.copy(deviceId = id).number)
+        assertEquals("111111-abcdef", f.device.copy(deviceId = id.uppercase()).number)
+        assertEquals("不明", f.device.copy(deviceId = "111111abcdef").number)
+        bringForward(activity)
+        click("Account")
+        val number = "端末番号 ${f.device.number}"
+        await("Linked device number missing from Account") { text(number)?.isVisibleToUser == true }
+        assertTrue(f.device.number.matches(Regex("[a-f0-9]{6}-[a-f0-9]{6}")))
+        val label = "端末内の記事履歴を保存"
+        assertNamedSwitch(label, true)
+        click(label)
+        assertNamedSwitch(label, false)
+        assertFalse(f.settings.localConsent)
+        click("ログアウト / 端末連携解除")
+        // Scrolling while the dialog opens can move its first lines out of view.
+        await("The unlink dialog must show the same device number") {
+            text("端末連携を解除")?.isVisibleToUser == true && text(number)?.isVisibleToUser == true
+        }
+        click("未送信を端末に残して解除")
+        await("Expected guest after removing the binding") { f.settings.device() == null }
+        click("Reader")
+        click("Account")
+        show("未連携・ゲスト")
+        assertNamedSwitch(label, false)
+        assertEquals(8, f.store.pending(f.device))
+    }
+
     @Test fun unlinkCancellationAndFinalConfirmationProtectPreviousLink() = fixture(appOwned = true) { f, activity ->
         val previous = f.device.copy(deviceId = UUID.randomUUID().toString())
         f.add(previous)
@@ -256,6 +356,7 @@ class PendingRecordUiRegressionTest {
         assertNull(text("同期して解除"))
         click("現在の未送信を破棄して解除…")
         show("現在の連携の未送信 8件を破棄")
+        show("以前の連携分、端末内の記事履歴、隔離診断、同期済みの記録は残ります")
         click("キャンセル")
         assertEquals(f.device, f.settings.device())
         assertEquals(original, f.rows())
@@ -352,9 +453,12 @@ class PendingRecordUiRegressionTest {
         f.settings.status = "前回の同期完了"
         account(f, activity)
         show("以前の連携の未送信 1件（送信不可）")
-        show("下の破棄ボタン")
+        show("下に「全連携分の未送信記録を破棄」が表示されます")
+        assertNull(text("現在の未送信も破棄の対象"))
         assertNull(text("同期を再試行"))
-        assertNull(text("全連携分の未送信記録を破棄"))
+        assertNull(instrumentation.uiAutomation.rootInActiveWindow?.let { root ->
+            find(root) { it.text?.toString() == "全連携分の未送信記録を破棄" }
+        })
         assertEquals(1, f.store.pending(old))
     }
 

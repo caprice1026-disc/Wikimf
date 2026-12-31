@@ -6,62 +6,144 @@ import { useMutation } from './hooks';
 import { ConfirmDialog, MutationNotice, PageHeader, Resource, TimezoneSelect } from './components';
 import { ReauthenticationPanel, SettingsTabs } from './Settings';
 import type { Privacy } from './types';
+import {
+  fieldLabels, fields, remainingChanges, saveLabel, visibility, type Changes, type Field,
+} from './privacySettings';
+
+function SaveSummary({ changes, draft, pending }: { changes: Changes; draft: Privacy; pending: boolean }) {
+  const hiddenDetails = !draft.profile_public && (draft.publish_total_time || draft.publish_achievements);
+  const details = [draft.publish_total_time && '総読書時間', draft.publish_achievements && '称号と達成条件']
+    .filter(Boolean).join('、');
+  return (
+    <div className="save-summary">
+      <strong>{pending ? '希望の設定' : '今回保存する設定'}</strong>
+      <ul>
+        {fields.filter((key) => key in changes).map((key) => (
+          <li key={key}>{fieldLabels[key]}　{key === 'timezone' ? draft.timezone : draft[key] ? 'オン' : 'オフ'}</li>
+        ))}
+      </ul>
+      {(!pending || changes.profile_public === false) && <p>{visibility(draft, '保存後')}</p>}
+      {!pending && hiddenDetails && (
+        <p>{details}も非公開です。プロフィールを公開すると表示されます。</p>
+      )}
+      {changes.collection_enabled && (
+        <p>自動送信を許可した端末は、以前の未送信記録も送ることがあります。不要な記録は先に端末で破棄してください。
+          <a href="/privacy" target="_blank" rel="noopener noreferrer">記録の方針（別タブ）</a>
+        </p>
+      )}
+      {changes.collection_enabled === false && <p>全端末の送信が止まります。必要な記録は先に同期してください。</p>}
+    </div>
+  );
+}
 
 function PrivacyForm({ saved }: { saved: Privacy }) {
-  const { savePrivacy, savingPrivacy } = useAuth();
+  const { savePrivacy, savingPrivacy, unconfirmed, revisePending, checkPrivacy } = useAuth();
   const mutation = useMutation();
-  const [edits, setEdits] = useState<Partial<Privacy>>({});
-  const [lastEdited, setLastEdited] = useState<keyof Privacy>();
+  const [edits, setEdits] = useState<Changes>({});
+  const [lastEdited, setLastEdited] = useState<Field>();
   const [recordingStarted, setRecordingStarted] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [checked, setChecked] = useState(false);
+  const [readFailed, setReadFailed] = useState(false);
   const feedback = useRef<HTMLDivElement>(null);
-  const draft = { ...saved, ...edits };
-  const changed = Object.keys(edits).length > 0;
+  const changes = unconfirmed?.changes ?? edits;
+  const draft = { ...saved, ...changes };
+  const changed = fields.some((key) => key in changes);
+  const area = lastEdited ?? fields.find((key) => key in changes);
+  const conflict = unconfirmed?.reason === 'conflict';
+  // A private-only retry must not also opt in to another unresolved setting.
+  const privateOnly = !!unconfirmed && changes.profile_public === false && Object.keys(changes).length > 1;
+  const canSave = !unconfirmed || (!conflict && (privateOnly || !Object.values(changes).includes(true)));
 
-  // Keep the action next to the edited control, including at large text sizes.
+  // Keep a pending write separate from new edits until its result is known.
+  function locked(field: Field) {
+    return !!unconfirmed && !(field in changes);
+  }
+
   useLayoutEffect(() => {
-    if (mutation.notice || mutation.error) {
-      if (document.activeElement === document.body) feedback.current?.focus({ preventScroll: true });
-    }
-    feedback.current?.scrollIntoView({ block: 'nearest' });
-  }, [edits, mutation.error, mutation.notice]);
+    const box = feedback.current;
+    if (!box) return;
+    if ((mutation.notice || mutation.error) && document.activeElement === document.body)
+      box.focus({ preventScroll: true });
+    box.scrollIntoView({ block: 'nearest' });
+    if (!unconfirmed) box.querySelector('button[type="submit"]')?.scrollIntoView({ block: 'nearest' });
+    // At high zoom the summary may not fit alongside the keyboard's active control.
+    const active = document.activeElement;
+    if (active?.matches('.privacy-form :focus-visible')) active.scrollIntoView({ block: 'nearest' });
+  }, [edits, mutation.error, mutation.notice, unconfirmed, readFailed]);
 
-  // Removing a reverted choice keeps the PATCH limited to intentional changes.
-  function update<K extends keyof Privacy>(key: K, value: Privacy[K]) {
+  function update<K extends Field>(key: K, value: Privacy[K]) {
     mutation.clear();
     setLastEdited(key);
     setRecordingStarted(false);
-    setEdits((current) => {
-      const next = { ...current, [key]: value };
-      if (value === saved[key]) delete next[key];
-      return next;
-    });
+    const next = { ...changes, [key]: value };
+    // The last known value is not a reliable comparison after an interrupted PATCH.
+    if (unconfirmed) revisePending(next);
+    else setEdits(remainingChanges(next, saved));
   }
 
   async function save(event: FormEvent) {
     event.preventDefault();
-    if (!changed || savingPrivacy) return;
-    const changes = { ...edits };
-    if (changes.collection_enabled) changes.consent_version = 'privacy-v1';
-    const success = await mutation.run(() => savePrivacy(changes), 'プライバシー設定を保存しました。');
-    if (success) {
-      setRecordingStarted(changes.collection_enabled === true);
-      setEdits({});
-    }
+    if (!changed || !canSave || savingPrivacy) return;
+    setLastEdited(area);
+    setReadFailed(false);
+    const patch = privateOnly ? { profile_public: false } : changes;
+    await mutation.run(async () => {
+      const current = await savePrivacy(patch, draft);
+      setRecordingStarted(patch.collection_enabled === true);
+      setEdits(remainingChanges(changes, current));
+      setChecked(privateOnly);
+    }, privateOnly ? 'プロフィールを非公開にしました。' : 'プライバシー設定を保存しました。');
   }
 
-  function saveArea(field: keyof Privacy) {
-    if (field !== lastEdited || (!changed && !mutation.notice && !mutation.error)) return null;
+  async function reconcile() {
+    if (savingPrivacy) return;
+    setLastEdited(area);
+    setChecking(true);
+    const success = await mutation.run(async () => {
+      const current = await checkPrivacy();
+      setEdits(remainingChanges(changes, current));
+      setChecked(true);
+    }, '現在の設定を取得しました。');
+    setReadFailed(!success);
+    setChecking(false);
+  }
+
+  function saveArea(field: Field) {
+    if (field !== area || (!changed && !checked && !mutation.notice && !mutation.error)) return null;
     return (
       <div className="privacy-feedback" ref={feedback} tabIndex={-1}>
-        {changed && (
-          <div className="save-actions">
-            <span role="status" className="unsaved">
-              {savingPrivacy ? '保存しています…' : '未保存の変更があります'}
-            </span>
-            <button type="submit" disabled={savingPrivacy}>設定を保存</button>
+        {unconfirmed ? (
+          <div className="warning-note" role="alert">
+            <strong>{conflict ? '別の画面で公開設定が変わったため、保存していません。' : '保存結果が不明です。'}</strong>
+            <p>現在の公開範囲は未確認です。スイッチは希望の設定です。他の項目を編集する前に現在の設定を確認してください。</p>
+            {readFailed && <p>設定を読み込めませんでした。接続を確認し、もう一度お試しください。</p>}
+            <button type="button" className="secondary" onClick={reconcile}>現在の設定を確認</button>
           </div>
+        ) : (
+          <>
+            <MutationNotice value={mutation} />
+            <p className="confirmed-settings" role="status">
+              {visibility(saved, '確認時点')} クラウド記録は{saved.collection_enabled ? 'オン' : 'オフ'}です。
+              {checked && (changed ? 'スイッチは変更希望の内容です。' : '選択と一致しています。保存は不要です。')}
+            </p>
+          </>
         )}
-        <MutationNotice value={mutation} />
+        {changed && (
+          <>
+            <SaveSummary changes={changes} draft={draft} pending={!!unconfirmed} />
+            <div className="save-actions">
+              <span role="status" className="unsaved">
+                {checking ? '設定を確認しています…' : savingPrivacy ? '保存しています…' : !unconfirmed && '未保存の変更があります'}
+              </span>
+              {canSave && (
+                <button type="submit" disabled={savingPrivacy}>
+                  {privateOnly ? '非公開への変更だけ保存' : saveLabel(saved, draft, changes)}
+                </button>
+              )}
+            </div>
+          </>
+        )}
         {recordingStarted && (
           <>
             <p>次に Chrome 拡張か Android Reader を連携し、記録したい端末でも記録を許可してください。</p>
@@ -73,7 +155,15 @@ function PrivacyForm({ saved }: { saved: Privacy }) {
   }
 
   return (
-    <form className="privacy-form" onSubmit={save}>
+    <form className="privacy-form" onSubmit={save} onFocus={({ target }) => {
+      if (target.matches(':focus-visible')) target.scrollIntoView({ block: 'nearest' });
+    }}>
+      {unconfirmed && (
+        <p className="warning-note">
+          公開範囲は未確認です。
+          <button type="button" className="secondary" onClick={() => feedback.current?.focus()}>確認欄へ</button>
+        </p>
+      )}
       <fieldset disabled={savingPrivacy}>
         <legend className="sr-only">記録と公開範囲</legend>
         <section className="panel">
@@ -86,6 +176,7 @@ function PrivacyForm({ saved }: { saved: Privacy }) {
             <input
               type="checkbox"
               role="switch"
+              disabled={locked('collection_enabled')}
               checked={draft.collection_enabled}
               onChange={(event) => update('collection_enabled', event.target.checked)}
             />
@@ -114,7 +205,7 @@ function PrivacyForm({ saved }: { saved: Privacy }) {
               </small>
             </p>
           </div>
-          <TimezoneSelect value={draft.timezone} onChange={(value) => update('timezone', value)} />
+          <TimezoneSelect disabled={locked('timezone')} value={draft.timezone} onChange={(value) => update('timezone', value)} />
           {saveArea('timezone')}
         </section>
         <section className="panel">
@@ -137,7 +228,7 @@ function PrivacyForm({ saved }: { saved: Privacy }) {
               [
                 'publish_achievements',
                 '称号を公開',
-                '獲得済みの称号と達成条件を表示します。条件から読書時間や記事数の下限が分かる場合があります。',
+                'プロフィールが公開のとき、獲得済みの称号と達成条件を表示します。条件から読書時間や記事数の下限が分かる場合があります。',
               ],
             ] as const
           ).map(([key, label, description]) => (
@@ -150,6 +241,7 @@ function PrivacyForm({ saved }: { saved: Privacy }) {
                 <input
                   type="checkbox"
                   role="switch"
+                  disabled={locked(key)}
                   checked={draft[key]}
                   onChange={(event) => update(key, event.target.checked)}
                 />

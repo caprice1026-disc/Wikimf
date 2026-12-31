@@ -81,19 +81,22 @@ internal fun UnlinkDialog(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(device.displayName, style = MaterialTheme.typography.titleMedium)
+                Text("端末番号 ${device.number}", style = MaterialTheme.typography.bodySmall)
                 if (snapshot != null) {
-                    Text("現在の連携の未送信 ${snapshot.events.size}件を破棄します。元に戻せません。以前の連携分と同期済みの記録は残ります。")
+                    Text("現在の連携の未送信 ${snapshot.events.size}件を破棄します。元に戻せません。")
+                    Text("以前の連携分、端末内の記事履歴、隔離診断、同期済みの記録は残ります。")
                 } else {
                     Text("現在の連携の未送信 ${counts.current}件")
                     counts.previousNote?.let { Text(it) }
-                    Text("この端末の連携を外します。サーバー側の認証を無効にするには Web の「Account & devices」で「端末を解除」を選びます。")
+                    Text("ここでは端末側の連携を外します。サーバー側も解除するには、先に番号を控え、Web の「Account & devices」で同じ番号の「端末を解除」を選びます。")
                     if (counts.current > 0) {
-                        Text("必要な記録は解除前に同期してください。端末に残しても再連携後は送信できません。")
+                        Text("必要な記録は解除前に同期してください。")
                         if (blocked != null) Text("同期するには一度キャンセルしてください。$blocked")
                     }
                     failure?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     if (busy) LinearProgressIndicator()
                     if (counts.current > 0) {
+                        Text("残した記録は再連携後も送れません。", style = MaterialTheme.typography.bodyMedium)
                         TextButton(enabled = !busy, onClick = { finish(keep = true) }) {
                             Text("未送信を端末に残して解除")
                         }
