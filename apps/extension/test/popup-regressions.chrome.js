@@ -8,7 +8,7 @@ import {readFile,mkdir,writeFile} from 'node:fs/promises';
 const require=createRequire(import.meta.url);
 const {chromium}=require(resolve(process.env.WIKIMF_NODE_MODULES || resolve(homedir(),'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules'),'playwright'));
 const browser=await chromium.launch({channel:'chrome',headless:true});
-const context=await browser.newContext({viewport:{width:360,height:900}});
+const context=await browser.newContext({viewport:{width:360,height:600}});
 const output=new URL('../.browser-tests/',import.meta.url);await mkdir(output,{recursive:true});
 const screenshotPath=name=>fileURLToPath(new URL(name,output));
 const results=[];
@@ -20,7 +20,26 @@ async function pageFor(overrides={},options={}) {
     Object.defineProperty(globalThis,'chrome',{configurable:true,value:{runtime:{sendMessage:async message=>{
       const q=globalThis.qa;q.calls.push(message.type);
       if(message.type==='status')return structuredClone(q.state);
-      if(message.type==='pair.poll'&&q.options.expired){q.state.pairing=null;q.options.expired=false;return {expired:true};}
+      if (message.type === 'pair.start' || message.type === 'pair.reissue') {
+        q.state.pairing_expired = false;
+        q.state.pairing = {
+          user_code: message.type === 'pair.start' ? 'A3F09B2C' : '01ABCDEF',
+          expires_at: new Date(Date.now() + 300000).toISOString(),
+        };
+      }
+      if (message.type === 'pair.poll' && q.options.approved) {
+        q.state.pairing = null;
+        q.state.linked = true;
+        q.state.sendQueued = true;
+        return { linked: true };
+      }
+      if (message.type === 'pair.poll' && q.options.expired) {
+        q.state.pairing = null;
+        q.state.pairing_expired = true;
+        q.options.expired = false;
+        return { expired: true };
+      }
+      if (message.type === 'pair.poll') return { pending: !!q.state.pairing };
       if(message.type==='recording'){
         if(q.options.rejectRecording)return {error:'server_paused'};
         q.state.recording=message.enabled;q.state.sendQueued=message.sendQueued;
@@ -30,7 +49,12 @@ async function pageFor(overrides={},options={}) {
         q.state.queued=0;q.state.sync='synced';
       }
       if(message.type==='discard.preview')return {queued:q.state.queued,event_ids:Array.from({length:q.state.queued},(_,i)=>'event-'+i),device_id:'fixture-device',user_id:'fixture-user'};
-      if(message.type==='discard')q.state.queued=0;
+      if (message.type === 'discard' || message.type === 'logout') {
+        q.lastAction = message;
+        if (q.options.queueChanged) return { error: 'queue_changed' };
+        q.state.queued = 0;
+        if (message.type === 'logout') q.state.linked = false;
+      }
       return {};
     }}}});
   },{initial:{...state,...overrides},options});
@@ -50,8 +74,10 @@ try {
     for(const id of ['recording','sendQueued','sync','discard','logout','logoutDiscard'])assert.equal(await page.locator('#'+id).isVisible(),false,id);
     assert.equal(await page.locator('#pair').isVisible(),true);
     assert.equal(await page.locator('#article').isVisible(),false);
+    await page.screenshot({path:screenshotPath('popup-unlinked-current.png')});
+    await page.locator('#accountInfo>summary').press('Enter');
     assert.match(await page.locator('main').innerText(),/共通ユーザーID（@ID）は作成後に変更できません。プロフィールで本人が変更できるのは表示名だけです。/);
-    await page.screenshot({path:screenshotPath('popup-unlinked-current.png')});return page;
+    return page;
   });
   await check('recording-setting-is-not-a-live-measurement-claim',async()=>{
     const page=await pageFor({recording:true,recording_enabled:true});
@@ -66,7 +92,9 @@ try {
     await page.waitForFunction(()=>document.getElementById('error').textContent.length>0);
     assert.equal(await page.locator('#recording').isChecked(),false);
     const message=await page.locator('#error').innerText();
-    await page.waitForFunction(()=>globalThis.qa.calls.includes('pair.poll'),null,{timeout:15000});
+    const before = await page.evaluate(() => globalThis.qa.calls.length);
+    await page.waitForFunction(n => globalThis.qa.calls.slice(n).includes('status'), before, {timeout:15000});
+    assert.equal(await page.evaluate(() => globalThis.qa.calls.includes('pair.poll')), false);
     assert.equal(await page.locator('#error').innerText(),message);return page;
   });
   await check('busy-operation-disables-repeated-actions',async()=>{
@@ -76,20 +104,97 @@ try {
     finally {await page.evaluate(()=>globalThis.qa.release());}
     return page;
   });
+  await check('pending-polls-on-enter-and-only-replaces-the-code-on-explicit-reissue', async () => {
+    const page = await pageFor({ linked: false });
+    const pair = page.locator('#pair');
+    await pair.press('Enter');
+    await page.getByText('A3F09B2C', { exact: true }).waitFor();
+    assert.match(await page.locator('#expires').innerText(), /\d{2}:\d{2} まで/);
+    await pair.press('Enter');
+    await page.waitForFunction(() => globalThis.qa.calls.includes('pair.poll'));
+    await page.getByText('まだ承認待ちです。自動で再確認します。').waitFor();
+    assert.equal(await page.locator('#code').innerText(), 'A3F09B2C');
+    assert.equal(await page.evaluate(() => globalThis.qa.calls.filter(v => v === 'pair.start').length), 1);
+    await page.locator('#reissue').press('Enter');
+    await page.getByText('01ABCDEF', { exact: true }).waitFor();
+    await page.evaluate(() => { globalThis.qa.options.approved = true; });
+    await pair.click();
+    await page.locator('#recording').waitFor();
+    assert.equal(await page.locator('#recording').isChecked(), false);
+    assert.equal(await page.locator('#sendQueued').isChecked(), true);
+    assert.equal(await page.locator('#pairResult').isVisible(), false);
+    assert.equal(await pair.isVisible(), false);
+    return page;
+  });
   await check('expired-pairing-has-an-explicit-next-action',async()=>{
-    const page=await pageFor({linked:false,pairing:{user_code:'ABCDEFGH',expires_at:new Date(Date.now()+300000).toISOString()}},{expired:true});
+    const page=await pageFor({linked:false,pairing:{user_code:'A3F09B2C',expires_at:new Date(Date.now()+300000).toISOString()}},{expired:true});
     await page.waitForFunction(()=>globalThis.qa.calls.includes('pair.poll'),null,{timeout:15000});
-    assert.match(await page.locator('#error').innerText(),/期限/);return page;
+    await page.getByText('期限切れです。新しいコードを発行してください。').waitFor();
+    await page.getByRole('button', { name: '新しいコードを発行' }).click();
+    await page.locator('#code').waitFor();
+    assert.equal(await page.locator('#error').innerText(), '');
+    return page;
   });
   await check('discard-confirmation-names-count-and-cancel-retains-data',async()=>{
     const page=await pageFor({queued:8,rejected:1});
-    if(await page.locator('#dataOperations').count())await page.locator('#dataOperations').evaluate(element=>element.open=true);
-    let message='';page.on('dialog',async dialog=>{message=dialog.message();await dialog.dismiss();});
-    await page.locator('#discard').click();await page.waitForFunction(()=>globalThis.qa.calls.includes('discard.preview'));
-    await page.waitForFunction(()=>globalThis.qa.calls.includes('discard.preview')&&document.activeElement);
-    assert.match(message,/8/);assert.match(message,/戻せ|復元/);
-    assert.equal(await page.evaluate(()=>globalThis.qa.state.queued),8);
-    assert.equal(await page.evaluate(()=>globalThis.qa.calls.includes('discard')),false);return page;
+    await page.locator('#dataOperations>summary').click();
+    for (const [id, key] of [['discard', 'Enter'], ['logoutDiscard', 'Escape']]) {
+      await page.locator('#' + id).press('Enter');
+      await page.locator('#cancelDiscard:focus').waitFor();
+      const dialog = page.getByRole('dialog');
+      assert.match(await dialog.innerText(), /未送信 8 件.*破棄/);
+      assert.match(await dialog.innerText(), /このブラウザー.*元に戻せません/);
+      if (id === 'logoutDiscard') assert.match(await dialog.innerText(), /連携解除/);
+      await page.keyboard.press(key);
+      await dialog.waitFor({ state: 'hidden' });
+      assert.equal(await page.evaluate(() => document.activeElement.id), id);
+      assert.equal(await page.evaluate(() => globalThis.qa.state.queued), 8);
+      assert.equal(await page.evaluate(() => globalThis.qa.lastAction), undefined);
+    }
+    return page;
+  });
+  await check('discard-uses-reviewed-device-and-events-and-reports-stale-preview', async () => {
+    const page = await pageFor({ queued: 2 }, { queueChanged: true });
+    await page.locator('#dataOperations>summary').click();
+    await page.locator('#logoutDiscard').click();
+    await page.locator('#confirmDiscard').click();
+    await page.getByText(/未送信の内容が変わりました/).waitFor();
+    assert.deepEqual(await page.evaluate(() => globalThis.qa.lastAction), {
+      type: 'logout', discard: true, expected_device_id: 'fixture-device', expected_event_ids: ['event-0', 'event-1'],
+    });
+    assert.equal(await page.evaluate(() => globalThis.qa.state.queued), 2);
+    await page.evaluate(() => { globalThis.qa.options.queueChanged = false; });
+    await page.locator('#discard').click();
+    await page.locator('#confirmDiscard').press('Enter');
+    await page.waitForFunction(() => !globalThis.qa.state.queued);
+    assert.equal(await page.evaluate(() => globalThis.qa.lastAction.type), 'discard');
+    assert.equal(await page.evaluate(() => globalThis.qa.state.linked), true);
+    return page;
+  });
+  await check('stopped-queue-guides-manual-send-and-keeps-primary-actions-visible', async () => {
+    const page = await pageFor({ queued: 8 });
+    const status = page.locator('#status');
+    assert.match(await status.innerText(), /新しい記録: OFF.*未送信 8 件.*自動送信OFF.*今すぐ同期/);
+    assert.doesNotMatch(await status.innerText(), /同期待ち/);
+    assert.equal(await page.locator('#counts').isVisible(), false);
+    assert.equal(await page.locator('#identity').isVisible(), false);
+    const settings = page.locator('#recordingSettings');
+    assert.match(await settings.locator('..').innerText(), /全端末からのクラウド記録.*設定を保存/);
+    assert.equal(await page.locator('#deviceSettings').getAttribute('href'), 'https://dashboard.fixture/app/settings/account#devices');
+    assert.equal(await settings.getAttribute('href'), 'https://dashboard.fixture/app/settings/privacy#recording');
+    for (const id of ['recording', 'sendQueued', 'sync']) {
+      const box = await page.locator('#' + id).boundingBox();
+      assert.ok(box.y >= 0 && box.y + box.height <= 600, id);
+    }
+    await page.screenshot({ path: screenshotPath('popup-manual-send.png') });
+    await page.locator('#sendQueued').check();
+    await page.getByText(/新しい記録: OFF.*自動送信待ち/).waitFor();
+    await page.locator('#sendQueued').uncheck();
+    await page.locator('#recording').check();
+    await page.getByText(/新しい記録: 設定ON.*自動送信待ち/).waitFor();
+    await page.locator('#recording').uncheck();
+    assert.equal(await page.evaluate(() => globalThis.qa.state.queued), 8);
+    return page;
   });
   await check('current-article-opens-the-existing-safe-dashboard-detail',async()=>{
     const id='40000000-0000-4000-8000-000000000001';
@@ -121,10 +226,45 @@ try {
     return page;
   });
   await check('two-hundred-percent-css-zoom-has-no-horizontal-overflow',async()=>{
-    const page=await pageFor({queued:8,expiry:{near_count:3,expired_count:0,unknown_count:0,remaining_ms:7200000,clock_anomaly:false}});await page.setViewportSize({width:360,height:1000});
+    const page=await pageFor({queued:8,expiry:{near_count:3,expired_count:0,unknown_count:0,remaining_ms:7200000,clock_anomaly:false}});
     await page.evaluate(()=>{document.documentElement.style.zoom='2';document.getElementById('help').open=true;});
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
-    await page.screenshot({path:screenshotPath('popup-zoom-current.png'),fullPage:true});return page;
+    await page.screenshot({path:screenshotPath('popup-zoom-current.png'),fullPage:true});
+    await page.locator('#recordingSettings').focus();
+    for (const id of ['recording', 'sendQueued', 'sync']) {
+      await page.keyboard.press('Tab');
+      const control = page.locator('#' + id + ':focus');
+      await control.waitFor();
+      const box = await control.boundingBox();
+      assert.ok(box.y >= 0 && box.y + box.height <= 600, id + JSON.stringify(box));
+    }
+    await page.locator('#dataOperations>summary').click();
+    await page.locator('#logoutDiscard').click();
+    await page.locator('#cancelDiscard:focus').waitFor();
+    assert.ok(await page.getByRole('dialog').evaluate(dialog => dialog.scrollWidth <= dialog.clientWidth));
+    await page.screenshot({path:screenshotPath('popup-confirm-zoom.png')});
+    await page.keyboard.press('Escape');
+    await page.locator('#logoutDiscard:focus').waitFor();
+    return page;
+  });
+  await check('pending-code-and-confirm-fit-at-popup-width', async () => {
+    const page = await pageFor({ linked: false });
+    await page.locator('#pair').click();
+    await page.locator('#code').waitFor();
+    const pair = await page.locator('#pair').boundingBox();
+    assert.ok(pair.y + pair.height <= 600);
+    for (const zoom of [1, 2]) {
+      await page.evaluate(scale => { document.documentElement.style.zoom = scale; }, zoom);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+      assert.ok(await page.locator('#code').evaluate(node => node.offsetHeight <= Math.ceil(parseFloat(getComputedStyle(node).lineHeight))));
+      const confirm = await page.locator('#pair').boundingBox();
+      assert.ok(confirm.y + confirm.height <= 600, JSON.stringify(confirm));
+      await page.screenshot({ path: screenshotPath('popup-pending-' + zoom + '.png') });
+      await page.locator('#code').focus();
+      await page.keyboard.press('Tab');
+      await page.locator('#pair:focus').waitFor();
+    }
+    return page;
   });
   await check('approaching-expiry-is-short-and-details-expansion-has-no-action',async()=>{
     const page=await pageFor({queued:4,expiry:{near_count:2,expired_count:0,unknown_count:0,remaining_ms:7200000,clock_anomaly:false}});

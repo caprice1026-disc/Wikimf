@@ -114,6 +114,17 @@ class RecordingControlRegressionTest {
             assertFalse(settings.cloudConsent)
             assertNotEquals(RELINK_REQUIRED, settings.status)
             assertTrue(store.rows(replacement).isEmpty())
+            assertEquals(PendingCounts(current = 0, previous = 1), store.pendingCounts(replacement))
+            settings.cloudConsent = true
+            server.enqueue(control(1, true, owner = replacement))
+            assertTrue(SyncEngine(context).sync())
+            assertEquals("前回の同期完了", settings.status)
+            assertTrue(store.enqueue(replacement, event(1), null))
+            assertEquals(PendingCounts(1, 1), store.pendingCounts(replacement))
+            val snapshot = store.pendingDiscardSnapshot(replacement.userId, replacement.deviceId)
+            assertEquals(1, snapshot.events.size)
+            assertTrue(store.discardConfirmed(snapshot))
+            assertEquals(PendingCounts(0, 1), store.pendingCounts(replacement))
             assertEquals(original, store.rows(device).single().payload)
         }
     }

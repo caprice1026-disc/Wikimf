@@ -26,7 +26,7 @@ from .auth import COOKIE, RECENT_AUTH, authenticate, digest, hash_user_code, ide
 from .contracts import BatchGet, DeleteAccount, EventBatch, PairApproval, PairExchange, PairInput, PrivacyInput, ResolveInput, StateInput
 from .db import Article, Base, DeletionMarker, Device, DeviceLink, Identity, OidcFlow, ManualState, ReadingEvent, ReadingSession, User, WebSession, database, now, read_snapshot, utc
 from .ingest import accept_batch, lock_user
-from .projection import achievements, replay, stamp, stats
+from .projection import achievements, public_achievements, replay, stamp, stats
 
 PREFIX = "/api/v1"
 
@@ -580,9 +580,13 @@ def create_app(database_url=None, mediawiki=None):
         user = db.get(User,str(user_id))
         if not user or not user.profile_public:
             raise APIError("profile_not_found",404)
-        data = replay(db,user.id)
-        return {"user_id":user.id,"display_name":user.display_name,"active_ms":stats(data)["activity"]["active_ms"] if user.publish_total_time else None,
-                "achievements":[a for a in achievements(data) if a["earned"]] if user.publish_achievements else None}
+        data = replay(db, user.id)
+        return {
+            "user_id": user.id,
+            "display_name": user.display_name,
+            "active_ms": stats(data)["activity"]["active_ms"] if user.publish_total_time else None,
+            "achievements": public_achievements(data) if user.publish_achievements else None,
+        }
 
     return app
 

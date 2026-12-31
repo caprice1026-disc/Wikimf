@@ -88,11 +88,11 @@ let privacy = {
 let displayName = 'Reader fixture (@reader)';
 let devices = [
   {
-    device_id: 'device-fixture-1',
+    device_id: '30000000-0000-4000-8000-00000000aaaa',
     display_name: 'Pixel fixture',
     source: 'android_reader',
     created_at: now,
-    expires_at: now,
+    expires_at: new Date(Date.now() + 86_400_000).toISOString(),
     last_used_at: now,
     revoked: false,
   },
@@ -115,6 +115,8 @@ const earned = [
   },
 ];
 let allEarned = false;
+let publicTime = true;
+let publicBadges = true;
 const goals = [
   {
     id: 'reading-hour',
@@ -155,8 +157,8 @@ await page.route('**/api/v1/**', async (route) => {
     body = {
       user_id: 'public-fixture',
       display_name: 'Public fixture',
-      active_ms: 480000,
-      achievements: earned,
+      active_ms: publicTime ? 480000 : null,
+      achievements: publicBadges ? earned : null,
     };
   else if (!authenticated) {
     status = 401;
@@ -312,18 +314,30 @@ await page.route('**/api/v1/**', async (route) => {
     };
   else if (path === '/me/devices') body = { items: devices };
   else if (path.startsWith('/me/devices/')) {
-    devices[0].revoked = true;
+    assert.equal(method, 'DELETE');
+    const selected = devices.find((item) => path === `/me/devices/${item.device_id}`);
+    assert.ok(selected);
+    selected.revoked = true;
     body = { revoked: true };
   } else if (path.endsWith('/approve')) {
-    assert.equal(request.postDataJSON().user_code, 'MATCH-1234');
-    body = { approved: true };
+    const { user_code } = request.postDataJSON();
+    if (user_code === '00000000') {
+      status = 400;
+      body = { error: { code: 'invalid_user_code' } };
+    } else if (path.includes('/expired/')) {
+      status = 410;
+      body = { error: { code: 'device_link_expired' } };
+    } else {
+      assert.equal(user_code, 'A3F09B2C');
+      body = { approved: true };
+    }
   } else if (path.startsWith('/device-links/'))
     body = {
-      link_id: 'link-fixture',
-      display_name: 'Chrome fixture',
-      source: 'chrome_extension',
+      link_id: path.split('/').at(-1),
+      display_name: path.endsWith('/phone') ? 'Android fixture' : 'Chrome fixture',
+      source: path.endsWith('/phone') ? 'android_reader' : 'chrome_extension',
       scopes: ['reading:write', 'reading:read', 'profile:read'],
-      expires_at: now,
+      expires_at: new Date(Date.now() + 300_000).toISOString(),
       approved: false,
     };
   else if (path === '/me/history') {
@@ -605,6 +619,104 @@ async function checkAchievementsAndRoutes() {
   }
 }
 
+// The link's inline text box is smaller than the row's ::after hit area.
+async function checkArticleTarget(link) {
+  await link.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  const target = await link.evaluate((el) => {
+    const row = el.closest('.library-row, .reading-main').getBoundingClientRect();
+    const text = el.getBoundingClientRect();
+    const points = [
+      [text.left + 6, text.top + 8],
+      [row.left + 10, row.top + 10],
+      [row.right - 10, row.bottom - 10],
+      [row.left + row.width / 2, row.top + row.height / 2],
+    ];
+    return {
+      height: row.height,
+      hits: points.map(([x, y]) => document.elementFromPoint(x, y)?.closest('a') === el),
+    };
+  });
+  assert.ok(target.height >= 44 && target.hits.every(Boolean), JSON.stringify(target));
+}
+
+async function checkFirstUseAndSearch() {
+  const before = privacy;
+  const first = records.find((item) => item.article_id === article.article_id).article;
+  const title = first.title;
+  first.title = '固定記事';
+  const save = page.getByRole('button', { name: '設定を保存', exact: true });
+  const toggle = page.getByRole('switch', { name: /全端末からのクラウド記録/ });
+  async function visibleBetweenBars(locator) {
+    const bounds = await locator.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const nav = document.querySelector('.mobile-nav')?.getBoundingClientRect();
+      const header = document.querySelector('.app-bar')?.getBoundingClientRect();
+      return { top: box.top, bottom: box.bottom, start: header?.bottom || 0, end: nav?.height ? nav.top : innerHeight };
+    });
+    assert.ok(bounds.top >= bounds.start && bounds.bottom <= bounds.end, JSON.stringify(bounds));
+  }
+  try {
+    for (const [width, height] of [[2048, 926], [320, 640], [640, 360]]) {
+      privacy = { ...before, collection_enabled: false, consent_version: null };
+      await page.setViewportSize({ width, height });
+      await page.goto(`${base}/app/settings/privacy#recording`);
+      await toggle.waitFor();
+      const count = mutations.length;
+      await toggle.check();
+      await page.getByText('未保存の変更があります').waitFor();
+      await visibleBetweenBars(save);
+      assert.equal(mutations.length, count, 'switch alone must not persist settings');
+      assert.equal(privacy.collection_enabled, false);
+      await save.click();
+      await page.getByText('プライバシー設定を保存しました。').waitFor();
+      assert.deepEqual(mutations.at(-1).body, { collection_enabled: true, consent_version: 'privacy-v1' });
+      await page.getByRole('link', { name: /端末の設定を見る/ }).click();
+      await page.locator('#devices:focus').waitFor();
+    }
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto(`${base}/app/settings/privacy#recording`);
+    await toggle.waitFor();
+    await page.evaluate(() => { document.documentElement.style.fontSize = '32px'; });
+    const count = mutations.length;
+    await toggle.press('Space');
+    await page.getByText('未保存の変更があります').waitFor();
+    await page.keyboard.press('Tab');
+    assert.ok(await save.evaluate((button) => document.activeElement === button));
+    await visibleBetweenBars(save);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Space');
+    assert.equal(await save.count(), 0);
+    assert.equal(mutations.length, count, 'reverting the draft must not send any change');
+    await page.goto(`${base}/app`);
+    await checkArticleTarget(page.locator('.recent-section .article-title').first());
+    await page.goto(`${base}/app/library`);
+    const options = page.getByRole('button', { name: /絞り込み・並び順/ });
+    assert.equal(await options.getAttribute('aria-expanded'), 'false');
+    await options.click();
+    await page.getByRole('combobox', { name: '言語' }).waitFor();
+    await page.getByRole('searchbox').fill('固定記事');
+    await page.getByRole('button', { name: '検索', exact: true }).click();
+    const result = page.locator('.library-results:focus');
+    await result.getByText(/「固定記事」の検索結果/).waitFor();
+    await visibleBetweenBars(result.locator('.result-count'));
+    const link = page.getByRole('link', { name: '固定記事', exact: true });
+    await visibleBetweenBars(link);
+    await checkArticleTarget(link);
+    await link.press('Enter');
+    const settings = page.getByRole('link', { name: 'アカウントの記録設定' });
+    await settings.waitFor();
+    assert.ok((await settings.boundingBox()).height >= 44);
+    await settings.click();
+    await page.locator('#recording:focus').waitFor();
+    await visibleBetweenBars(toggle);
+  } finally {
+    first.title = title;
+    privacy = before;
+    await page.setViewportSize({ width: 1440, height: 1000 });
+  }
+}
+
 async function checkLibraryAndArticleState() {
   delayActivities = 1500;
   await page.goto(`${base}/app`);
@@ -691,12 +803,12 @@ async function checkPrivacyAndAccount() {
   await page.goto(`${base}/app/settings/privacy`);
   const saveSettings = page.getByRole('button', { name: '設定を保存', exact: true });
   const publishTime = page.getByRole('switch', { name: /総読書時間を公開/ });
-  await saveSettings.waitFor();
-  assert.equal(await saveSettings.isDisabled(), true);
+  await publishTime.waitFor();
+  assert.equal(await saveSettings.count(), 0);
   await publishTime.check();
   await page.getByText('未保存の変更があります').waitFor();
   await publishTime.uncheck();
-  assert.equal(await saveSettings.isDisabled(), true, 'reverting changes disables save');
+  assert.equal(await saveSettings.count(), 0, 'reverting changes removes the save area');
   await publishTime.check();
   pendingPrivacyPatch = Promise.withResolvers();
   try {
@@ -735,6 +847,7 @@ async function checkPrivacyAndAccount() {
   await page.locator('.export-panel .success-notice').waitFor();
   await page.getByRole('button', { name: '履歴をすべて削除', exact: true }).click();
   assert.equal(await page.locator('dialog .success-notice').count(), 0);
+  await page.getByRole('dialog').getByText(/端末内の履歴や未送信記録.*JSON.*一括削除されません/).waitFor();
   await page.getByRole('dialog').getByRole('button', { name: 'キャンセル' }).click();
 
   await page.goto(`${base}/app/settings/account`);
@@ -755,9 +868,60 @@ async function checkPrivacyAndAccount() {
   devices[0].last_used_at = null;
   await page.reload();
   await page.getByText(/読書記録の送信なし/).waitFor();
-  await page.getByRole('button', { name: '端末を解除', exact: true }).click();
-  await page.getByRole('dialog').getByRole('button', { name: '解除する', exact: true }).click();
-  await page.getByRole('button', { name: '解除済み', exact: true }).waitFor();
+  await checkIdenticalDevices();
+}
+
+async function checkIdenticalDevices() {
+  const before = devices;
+  const chrome = { ...before[0], display_name: 'Chrome', source: 'chrome_extension', last_used_at: null };
+  devices = [
+    { ...chrome, device_id: '30000000-0000-4000-8000-111111abcdef' },
+    { ...chrome, device_id: '30000000-0000-4000-8000-222222abcdef' },
+    { ...chrome, device_id: '30000000-0000-4000-8000-333333fedcba', expires_at: now },
+  ];
+  const start = mutations.length;
+  try {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.reload();
+    const list = page.locator('#devices');
+    const rows = list.locator('.management-row');
+    await list.getByText('期限切れ', { exact: true }).waitFor();
+    assert.equal(await list.getByText('読書記録の送信なし', { exact: true }).count(), 2);
+    const dialog = page.getByRole('dialog');
+    await list.getByRole('button', { name: /端末を解除.*期限切れ/ }).click();
+    await dialog.getByText(/期限切れのため、未送信記録を同期できません/).waitFor();
+    await dialog.getByRole('button', { name: 'キャンセル' }).click();
+    assert.equal(mutations.length, start);
+    for (const [index, number] of ['abcdef-1', 'abcdef-2'].entries()) {
+      const row = rows.nth(index);
+      const details = await row.getByText(/連携 · 端末番号/).innerText();
+      assert.ok(details.includes(number));
+      assert.ok(!details.includes(devices[index].device_id));
+      const action = row.getByRole('button', { name: new RegExp('端末を解除.*Chrome.*' + number) });
+      await action.click();
+      await dialog.getByText(details, { exact: true }).waitFor();
+      await dialog.getByText(/必要な記録は解除前に同期/).waitFor();
+      assert.equal(await dialog.getAttribute('aria-describedby'), 'confirm-copy');
+      if (!index) {
+        await page.keyboard.press('Escape');
+        await dialog.waitFor({ state: 'hidden' });
+        assert.ok(await action.evaluate((button) => document.activeElement === button));
+        assert.equal(mutations.length, start);
+      } else {
+        await dialog.getByRole('button', { name: '解除する', exact: true }).click();
+        await row.getByRole('button', { name: /解除済み.*abcdef-2/ }).waitFor();
+      }
+    }
+    assert.deepEqual(mutations.slice(start).map(({ path, method }) => [path, method]), [
+      [`/me/devices/${devices[1].device_id}`, 'DELETE'],
+    ]);
+    assert.deepEqual(devices.map((item) => item.revoked), [false, true, false]);
+    assert.equal(await rows.first().getByRole('button').isEnabled(), true);
+    assert.equal(await rows.nth(1).getByRole('button').isDisabled(), true);
+  } finally {
+    devices = before;
+    await page.setViewportSize({ width: 1440, height: 1000 });
+  }
 }
 
 async function checkReauthenticationAndPairing() {
@@ -821,9 +985,28 @@ async function checkReauthenticationAndPairing() {
   await page.goto(`${base}/link-device/link-fixture`);
   await page.getByRole('heading', { name: 'Chrome fixture' }).waitFor();
   assert.equal(mutations.filter((item) => item.path.endsWith('/approve')).length, 0);
-  await page.getByLabel('端末に表示された確認コード').fill('MATCH-1234');
-  await page.getByRole('button', { name: 'この端末を承認する' }).click();
+  const code = page.getByLabel('端末に表示された確認コード');
+  const approve = page.getByRole('button', { name: 'この端末を承認する' });
+  await code.fill('ZZZZZZZZ');
+  assert.ok(await approve.isDisabled());
+  await code.fill('00000000');
+  await approve.click();
+  await page.getByText(/確認コードが違います/).waitFor();
+  await page.waitForFunction(() => document.activeElement?.selectionEnd === 8);
+  await page.keyboard.type('a3f09b2c');
+  await code.press('Enter');
   await page.getByRole('heading', { name: '端末の連携を承認しました。' }).waitFor();
+  await page.getByText(/Chrome 拡張を開き直す/).waitFor();
+  await page.goto(`${base}/link-device/phone`);
+  await code.fill('A3F09B2C');
+  await approve.click();
+  await page.getByText(/Android Reader .*「連携を確認」/).waitFor();
+  await page.goto(`${base}/link-device/expired`);
+  await code.fill('A3F09B2C');
+  await approve.click();
+  await page.getByText(/新しいコードを発行し/).waitFor();
+  assert.ok(await approve.isDisabled());
+  assert.ok(await code.isDisabled());
 }
 
 async function checkDatesAndPeriods() {
@@ -880,8 +1063,17 @@ async function checkDatesAndPeriods() {
 
 async function checkPublicProfileAndRetry() {
   const publicStart = requests.length;
-  await page.goto(`${base}/u/public-fixture`);
-  await page.getByRole('heading', { name: 'Public fixture' }).waitFor();
+  for (const time of [false, true]) {
+    for (const badges of [false, true]) {
+      publicTime = time;
+      publicBadges = badges;
+      await page.goto(`${base}/u/public-fixture`);
+      await page.getByRole('heading', { name: 'Public fixture' }).waitFor();
+      assert.equal(await page.locator('.public-time').isVisible(), time);
+      assert.equal(await page.getByRole('heading', { name: earned[0].name }).isVisible(), badges);
+      assert.equal(await page.locator('.achievement-progress').count(), 0);
+    }
+  }
   assert.equal(
     requests.slice(publicStart).some((item) => item.path.startsWith('/me')),
     false,
@@ -991,6 +1183,7 @@ async function checkHistoryAndAccountDeletion() {
   await page.locator('#devices .management-row').first().waitFor();
   await page.goto(`${base}/app/settings/privacy`);
   await page.getByRole('button', { name: 'アカウントを削除', exact: true }).click();
+  await page.getByRole('dialog').getByText(/アカウント削除や連携解除の前に各端末で削除/).waitFor();
   assert.equal(
     mutations.some((item) => item.path === '/me' && item.method === 'DELETE'),
     false
@@ -1022,6 +1215,7 @@ try {
   await mkdir(new URL('../output/', import.meta.url), { recursive: true });
   await checkLoginAndRedirects();
   await checkOverviewAndSearch();
+  await checkFirstUseAndSearch();
   await checkAchievementsAndRoutes();
   await checkLibraryAndArticleState();
   await checkPrivacyAndAccount();
@@ -1033,6 +1227,9 @@ try {
   assert.deepEqual(problems, [], 'no uncaught browser errors');
   const verified = [
     'system-appearance',
+    'unsaved-privacy-in-viewport',
+    'enlarged-privacy-keyboard-and-revert',
+    'compact-search-results-and-hit-areas',
     'daily-chart-activity-filter',
     'overview-library-search',
     'search-disables-browser-autocomplete',
@@ -1070,6 +1267,7 @@ try {
     'central-account-settings-only',
     'wikimf-session-logout',
     'device-revoke-confirmation',
+    'identical-devices-and-expiry',
     'explicit-device-approval',
     'timezone-url-validation',
     'public-schema-isolation',

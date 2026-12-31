@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useResource } from './hooks';
 import {
@@ -97,7 +97,22 @@ export function LibraryPage() {
   const value = useResource<Page<ReadingRecord>>(`/me/articles?${query}`);
   const submitted = params.get('query') ?? '';
   const [search, setSearch] = useState(submitted);
+  const hasFilters = ['wiki', 'state', 'sort'].some((key) => params.has(key));
+  const [filtersOpen, setFiltersOpen] = useState(hasFilters);
+  const results = useRef<HTMLDivElement>(null);
+  const revealResults = useRef(false);
   useLayoutEffect(() => setSearch(submitted), [submitted]);
+  // Move to results only on an explicit search. Changing filters or returning
+  // from an article must preserve the user's focus and reading position.
+  useEffect(() => {
+    if (!revealResults.current || value.loading) return;
+    revealResults.current = false;
+    const target = results.current;
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: 'nearest' });
+  }, [location.key, value.loading]);
+
   function clearFilters() {
     setSearch('');
     setParams(new URLSearchParams());
@@ -112,13 +127,15 @@ export function LibraryPage() {
     <>
       <PageHeader
         title="Library"
-        description="読んだ記事をまとめて表示します。再読の記録も同じ記事から確認できます。"
+        description="記事ごとの読書記録です。記事名を選ぶと、読んだ範囲や再読の記録を確認できます。"
       />
       <form
         role="search"
         className="filter-bar"
         onSubmit={(event) => {
           event.preventDefault();
+          revealResults.current = true;
+          setFiltersOpen(false);
           update('query', search.trim());
         }}
       >
@@ -138,35 +155,51 @@ export function LibraryPage() {
             <button className="secondary">検索</button>
           </div>
         </div>
-        <WikiFilter value={params.get('wiki') || ''} onChange={(value) => update('wiki', value)} />
-        <label className="field compact">
-          読書状態
-          <select
-            value={params.get('state') || ''}
-            onChange={(event) => update('state', event.target.value)}
-          >
-            <option value="">すべての状態</option>
-            {Object.entries(stateLabels).map(([state, label]) => (
-              <option key={state} value={state}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="field compact">
-          並び順
-          <select
-            value={params.get('sort') || 'last_read'}
-            onChange={(event) => update('sort', event.target.value)}
-          >
-            <option value="last_read">最近読んだ順</option>
-            <option value="active_ms">読書時間の多い順</option>
-            <option value="title">タイトル順</option>
-          </select>
-        </label>
+        <button
+          type="button"
+          className="text-button library-filter-toggle"
+          aria-expanded={filtersOpen}
+          aria-controls="library-options"
+          onClick={() => setFiltersOpen(!filtersOpen)}
+        >
+          絞り込み・並び順{hasFilters ? '（指定中）' : ''}
+          <span aria-hidden="true">{filtersOpen ? '−' : '＋'}</span>
+        </button>
+        <div id="library-options">
+          <WikiFilter value={params.get('wiki') || ''} onChange={(value) => update('wiki', value)} />
+          <label className="field compact">
+            読書状態
+            <select
+              value={params.get('state') || ''}
+              onChange={(event) => update('state', event.target.value)}
+            >
+              <option value="">すべての状態</option>
+              {Object.entries(stateLabels).map(([state, label]) => (
+                <option key={state} value={state}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field compact">
+            並び順
+            <select
+              value={params.get('sort') || 'last_read'}
+              onChange={(event) => update('sort', event.target.value)}
+            >
+              <option value="last_read">最近読んだ順</option>
+              <option value="active_ms">読書時間の多い順</option>
+              <option value="title">タイトル順</option>
+            </select>
+          </label>
+        </div>
       </form>
-      <div className="filter-notes">
-        <ResultCount page={value.data} params={params} />
+      <div className="filter-notes library-results" ref={results} tabIndex={-1}>
+        {value.loading && submitted ? (
+          <span role="status">検索しています…</span>
+        ) : (
+          <ResultCount page={value.data} params={params} />
+        )}
         {!empty && reset}
       </div>
       <Resource value={value}>
@@ -263,7 +296,10 @@ export function ActivityPage() {
   );
   return (
     <>
-      <PageHeader title="Activity" description="同じ記事でも、読むたびに1回の読書として記録します。" />
+      <PageHeader
+        title="Activity"
+        description="読んだ順に1回ずつ記録します。期間や端末で絞り込んで、読み返した日を探せます。"
+      />
       <div className="filter-bar activity-filters">
         <label className="field compact">
           開始日

@@ -204,7 +204,7 @@ export function AppShell() {
             className={`collection-indicator ${recording ? 'enabled' : ''}`}
             aria-label={status}
             title={status}
-            to="/app/settings/privacy"
+            to="/app/settings/privacy#recording"
           >
             <Icon name={privacy.loading ? 'clock' : recording ? 'cloudDone' : 'cloudOff'} />
             <span>{status}</span>

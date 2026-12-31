@@ -1,10 +1,12 @@
 package org.wikimf.reader
 
 import android.content.Intent
+import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -13,6 +15,7 @@ import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Opt-in real Account UI with isolated DP data and a loopback stats response only. */
 class PendingRecordUiRegressionTest {
@@ -160,49 +163,49 @@ class PendingRecordUiRegressionTest {
         f.rows().keys.forEach(f.store::ack)
         account(f,activity)
         show("破棄する未送信記録・隔離診断はありません")
-        assertNull(text("この端末の未送信記録を破棄"))
+        assertNull(text("全連携分の未送信記録を破棄"))
         val id=f.add()
-        show("この端末の未送信記録を破棄")
+        show("全連携分の未送信記録を破棄")
         assertNull(text("破棄する未送信記録・隔離診断はありません"))
-        click("この端末の未送信記録を破棄")
+        click("全連携分の未送信記録を破棄")
         await("New row must open its confirmation") { text("未送信記録を破棄しますか？")!=null && text("未送信 1件・隔離 0件")!=null }
         click("キャンセル");assertEquals(setOf(id),f.rows().keys)
         f.store.ack(id)
         show("破棄する未送信記録・隔離診断はありません")
-        assertNull(text("この端末の未送信記録を破棄"))
+        assertNull(text("全連携分の未送信記録を破棄"))
         // Diagnostic-only data is still a valid discard target.
         val diagnostic=f.add();f.store.quarantine(diagnostic,"schema_invalid")
-        show("この端末の未送信記録を破棄");click("この端末の未送信記録を破棄")
+        show("全連携分の未送信記録を破棄");click("全連携分の未送信記録を破棄")
         await("Diagnostic-only confirmation must be explicit") { text("未送信記録を破棄しますか？")!=null && text("未送信 0件・隔離 1件")!=null }
         click("キャンセル");assertEquals(1,f.store.quarantined(f.device.userId))
     }
     @Test fun actualAccountRequiresConfirmationCancelPreservesPayloadAndDoubleConfirmKeepsOtherData()=fixture { f,activity ->
         account(f,activity);val original=f.rows();val otherRows=f.store.rows(f.other).associate { it.id to it.payload }
-        click("この端末の未送信記録を破棄")
+        click("全連携分の未送信記録を破棄")
         await("Confirmation dialog missing") { text("未送信記録を破棄しますか？")!=null }
         assertNotNull(text("Confirmation fixture"));assertNotNull(text("未送信 8件・隔離 1件"));assertNotNull(text("元に戻せません"))
         assertEquals(original,f.rows());click("キャンセル")
         await("Cancel must close the dialog") { text("未送信記録を破棄しますか？")==null }
         assertEquals(original,f.rows());assertEquals(1,f.store.quarantined(f.device.userId))
-        click("この端末の未送信記録を破棄")
-        val confirm=click("破棄する");confirm.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        click("全連携分の未送信記録を破棄")
+        val confirm=click("全連携分を破棄する");confirm.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         await("Confirmed records did not drain") { f.store.count(f.device.userId)==0 }
         assertEquals(0,f.store.quarantined(f.device.userId))
         assertEquals(otherRows,f.store.rows(f.other).associate { it.id to it.payload });assertEquals(1,f.store.quarantined(f.other.userId))
         assertTrue(f.store.history(f.device.userId,"recent","enwiki").any { it.title=="Retained fixture history" })
     }
     @Test fun sameCountWithDifferentEventIdsRequiresANewConfirmation()=fixture { f,activity ->
-        account(f,activity);click("この端末の未送信記録を破棄")
+        account(f,activity);click("全連携分の未送信記録を破棄")
         await("Initial confirmation snapshot must be visible") { text("未送信記録を破棄しますか？")!=null && text("未送信 8件・隔離 1件")!=null }
         f.store.ack(f.rows().keys.first());f.add();val replacement=f.rows()
-        assertEquals(8,replacement.size);click("破棄する")
+        assertEquals(8,replacement.size);click("全連携分を破棄する")
         assertEquals(replacement,f.rows());assertEquals(1,f.store.quarantined(f.device.userId))
         show("状態が変わりました")
     }
     @Test fun newlyQueuedEventRequiresANewConfirmation()=fixture { f,activity ->
-        account(f,activity);click("この端末の未送信記録を破棄")
+        account(f,activity);click("全連携分の未送信記録を破棄")
         await("Initial confirmation snapshot must be visible") { text("未送信記録を破棄しますか？")!=null && text("未送信 8件・隔離 1件")!=null }
-        f.add();val changed=f.rows();click("破棄する")
+        f.add();val changed=f.rows();click("全連携分を破棄する")
         assertEquals(9,changed.size);assertEquals(changed,f.rows())
         show("状態が変わりました")
     }
@@ -222,6 +225,139 @@ class PendingRecordUiRegressionTest {
         assertFalse(confirmPendingDiscard(f.settings,f.store,confirmation));assertEquals(newRows,f.rows())
         assertEquals(3,f.store.count(f.other.userId));assertEquals(1,f.store.quarantined(f.other.userId))
     }
+    @Test fun historyRequiresConfirmationAndOnlyClearsThisReader() = fixture { f, activity ->
+        val other = f.other.userId
+        val owner = f.device.userId
+        val entry = f.store.history(owner, "recent", "enwiki").single()
+        f.store.remember(other, "recent", entry)
+        try {
+            account(f, activity)
+            click("端末内の記事履歴をすべて消去")
+            show("現在の利用者")
+            click("キャンセル")
+            assertEquals(1, f.store.history(owner, "recent", "enwiki").size)
+            click("端末内の記事履歴をすべて消去")
+            click("履歴を消去する")
+            await("Confirmed history should disappear") { f.store.history(owner, "recent", "enwiki").isEmpty() }
+            assertEquals(1, f.store.history(other, "recent", "enwiki").size)
+            assertEquals(8, f.store.pending(f.device))
+        } finally { f.store.clearHistory(other) }
+    }
+
+    @Test fun unlinkCancellationAndFinalConfirmationProtectPreviousLink() = fixture(appOwned = true) { f, activity ->
+        val previous = f.device.copy(deviceId = UUID.randomUUID().toString())
+        f.add(previous)
+        val original = f.rows()
+        bringForward(activity)
+        click("Account")
+        show("以前の連携の未送信 1件")
+        click("ログアウト / 端末連携解除")
+        show("同期するには一度キャンセル")
+        assertNull(text("同期して解除"))
+        click("現在の未送信を破棄して解除…")
+        show("現在の連携の未送信 8件を破棄")
+        click("キャンセル")
+        assertEquals(f.device, f.settings.device())
+        assertEquals(original, f.rows())
+        click("ログアウト / 端末連携解除")
+        click("現在の未送信を破棄して解除…")
+        click("破棄して解除する")
+        await("Unlink did not complete") { f.settings.device() == null }
+        assertEquals(0, f.store.pending(f.device))
+        assertEquals(1, f.store.pending(previous))
+        assertEquals(1, f.store.quarantined(f.device.userId))
+        assertEquals(3, f.store.pending(f.other))
+    }
+
+    @Test fun unlinkWithPreviousLinkOnlyDoesNotRequireDiscard() = fixture { f, _ ->
+        val replacement = f.device.copy(deviceId = UUID.randomUUID().toString())
+        val original = f.rows()
+        f.settings.saveDevice(replacement)
+        assertFalse(unlinkIfUnchanged(f.settings, f.store, f.device, keepUnsent = true))
+        assertTrue(unlinkIfUnchanged(f.settings, f.store, replacement))
+        assertEquals(original, f.rows())
+        f.settings.saveDevice(f.device)
+        val snapshot = f.store.pendingDiscardSnapshot(f.device.userId, f.device.deviceId)
+        f.add()
+        assertFalse(unlinkIfUnchanged(f.settings, f.store, f.device, snapshot))
+        assertTrue(unlinkIfUnchanged(f.settings, f.store, f.device, keepUnsent = true))
+        assertEquals(9, f.store.pending(f.device))
+    }
+
+    private fun assertNamedSwitch(label: String, checked: Boolean) {
+        instrumentation.uiAutomation.waitForIdle(200, 5000)
+        val root = requireNotNull(instrumentation.uiAutomation.rootInActiveWindow)
+        assertEquals(instrumentation.targetContext.packageName, root.packageName.toString())
+        val nodes = mutableListOf<AccessibilityNodeInfo>()
+        fun collect(node: AccessibilityNodeInfo) {
+            if (node.isVisibleToUser) nodes.add(node)
+            for (i in 0 until node.childCount) node.getChild(i)?.let(::collect)
+        }
+        collect(root)
+        // Compose may expose the visible text on a child of the actionable row.
+        val title = nodes.single { it.text?.toString() == label }
+        assertFalse("The label must not be announced twice", nodes.any { it.contentDescription?.toString() == label })
+        val row = generateSequence(title) { it.parent }.first { it.isClickable }
+        // Preferences are written before Compose publishes the next accessibility frame.
+        val control = AccessibilityNodeInfoCompat.wrap(row)
+        val state = if (checked) "オン" else "オフ"
+        await("Switch and announcement must both change to $state for $label") {
+            row.refresh() && control.isChecked == checked && control.stateDescription?.toString() == state
+        }
+        assertTrue("Expected one enabled, checkable switch for $label", row.isEnabled && row.isCheckable)
+        val area = Rect().also(row::getBoundsInScreen)
+        val controls = nodes.filter { node ->
+            (node.isClickable || node.isCheckable) && area.contains(Rect().also(node::getBoundsInScreen))
+        }
+        assertEquals("No additional touch or accessibility target inside $label", listOf(row), controls)
+    }
+
+    @Test fun switchesExposeOneNamedControlAndRespectServerAndLocalPermission() = fixture { f, activity ->
+        f.settings.serverEnabled = false
+        account(f, activity)
+        val consent = "クラウド読書記録に同意"
+        val context = instrumentation.targetContext.createDeviceProtectedStorageContext()
+        val changes = AtomicInteger()
+        val unsubscribe = f.settings.observeControl { changes.incrementAndGet() }
+        try {
+            show(consent)
+            assertNamedSwitch(consent, false)
+            assertFalse(Settings(context).cloudConsent)
+            for ((index, expected) in listOf(true, false, true).withIndex()) {
+                click(consent)
+                await("One tap must persist the new consent") { Settings(context).cloudConsent == expected }
+                assertNamedSwitch(consent, expected)
+                assertEquals("Only one setting change per tap", index + 1, changes.get())
+                assertTrue(f.settings.localConsent)
+                assertFalse(f.settings.paused)
+                assertFalse(f.settings.serverEnabled)
+            }
+        } finally {
+            unsubscribe()
+        }
+        show("Web の許可を再確認して同期")
+        assertNull(text("同期を再試行"))
+        f.settings.serverEnabled = true
+        f.settings.status = "前回の同期完了"
+        await("A later Web opt-in must restore retry") { text("同期を再試行") != null }
+        assertNull(text("Web の許可を再確認して同期"))
+        assertEquals(8, f.store.pending(f.device))
+    }
+
+    @Test fun previousOnlyHasDiscardGuidanceButNoRetry() = fixture(quarantine = false) { f, activity ->
+        val old = f.device.copy(deviceId = UUID.randomUUID().toString())
+        f.add(old)
+        f.rows().keys.forEach(f.store::ack)
+        f.settings.cloudConsent = true
+        f.settings.status = "前回の同期完了"
+        account(f, activity)
+        show("以前の連携の未送信 1件（送信不可）")
+        show("下の破棄ボタン")
+        assertNull(text("同期を再試行"))
+        assertNull(text("全連携分の未送信記録を破棄"))
+        assertEquals(1, f.store.pending(old))
+    }
+
     @Test fun actualAccountShowsCurrentUnsentBeforePreviousSuccessAndUpdatesAfterAck()=fixture(quarantine=false) { f,activity ->
         f.settings.cloudConsent=true;f.settings.status="前回の同期完了"
         account(f,activity)

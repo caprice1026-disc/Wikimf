@@ -6,6 +6,7 @@ const api = chrome, storage = api.storage.local, outbox = new Outbox(storage);
 const expiryClock = { wall: Date.now(), monotonic: performance.now() };
 let syncing = null, retryAt = 0, failures = 0;
 let pairingPoll = null;
+let pairingStart = null;
 let draining = false;
 let statusTail = Promise.resolve();
 const bindings = new Map(), resolutions = new Map();
@@ -176,30 +177,46 @@ async function drainQueue(auth,generation) {
     return pending===0;
   } finally {draining=false;}
 }
-async function pairStart() {
-  const existing = await owner();
-  if (existing) throw new Error('already_linked');
+function pairStart(reissue = false) {
+  // An alarm or another popup can be exchanging the previous code.
+  if (pairingStart) return pairingStart;
+  pairingStart = startPairing(reissue).finally(() => { pairingStart = null; });
+  return pairingStart;
+}
+async function startPairing(reissue) {
+  if (pairingPoll) await pairingPoll;
+  if (await owner()) throw new Error('already_linked');
+  const { pairing } = await storage.get('pairing');
+  if (pairing && !reissue) return pollPairing();
   const response = await request('/device-links', { method: 'POST', body: { source: 'chrome_extension', display_name: 'Chrome' } });
   if (!response.ok) throw new Error('pairing_unavailable');
   const result = await response.json();
   const verification = new URL(result.verification_url);
   if (verification.origin !== DASHBOARD_ORIGIN || verification.username || verification.password || verification.search || verification.hash ||
       verification.pathname !== '/link-device/' + result.link_id) throw new Error('invalid_verification_origin');
-  await storage.set({ pairing: result });
+  await storage.set({ pairing: result, pairingExpired: false });
   await api.tabs.create({ url: result.verification_url });
   return { user_code: result.user_code, expires_at: result.expires_at, poll_interval_seconds: result.poll_interval_seconds };
 }
 function pairPoll() {
+  if (pairingStart) return pairingStart;
   if (pairingPoll) return pairingPoll;
-  pairingPoll = pollPairing().finally(() => { pairingPoll = null; }); return pairingPoll;
+  pairingPoll = pollPairing().finally(() => { pairingPoll = null; });
+  return pairingPoll;
+}
+async function expirePairing() {
+  await storage.set({ pairing: null, pairingExpired: true });
+  return { expired: true };
 }
 async function pollPairing() {
   const pairing = (await storage.get('pairing')).pairing;
   if (!pairing) return { pending: false };
-  if (Date.parse(pairing.expires_at) < Date.now()) { await storage.remove('pairing'); return { expired: true }; }
+  if (Date.parse(pairing.expires_at) <= Date.now()) return expirePairing();
   if (Date.now() < (pairing.next_poll_at || 0)) return { pending: true, user_code: pairing.user_code };
-  await storage.set({ pairing: { ...pairing, next_poll_at: Date.now() + Math.max(5000,Number(pairing.poll_interval_seconds || 5)*1000) + 500 } });
+  const interval = Math.max(5000, Number(pairing.poll_interval_seconds || 5) * 1000);
+  await storage.set({ pairing: { ...pairing, next_poll_at: Date.now() + interval + 500 } });
   const response = await request('/device-links/' + encodeURIComponent(pairing.link_id) + '/exchange', { method: 'POST', body: { device_secret: pairing.device_secret } });
+  if (response.status === 410) return expirePairing();
   if (response.status === 429) return { pending: true, user_code: pairing.user_code };
   if (response.status === 409) {
     const result = await response.json();
@@ -219,11 +236,12 @@ async function pollPairing() {
   });
   // Completing an explicit new device link is the user's terminal-error recovery action.
   await updateSyncStatus(() => 'idle');
-  await storage.remove('pairing'); return { pending: false, linked: true };
+  await storage.remove(['pairing', 'pairingExpired']);
+  return { pending: false, linked: true };
 }
 async function status() {
   const generation = localGeneration, sequence = controlSequence, applied = appliedControlSequence;
-  const stored = await storage.get(['credentials', 'outbox', 'settings', 'syncStatus', 'pairing', 'control']);
+  const stored = await storage.get(['credentials', 'outbox', 'settings', 'syncStatus', 'pairing', 'pairingExpired', 'control']);
   const auth = stored.credentials, state = stored.outbox || { rows: [], quarantine: [], lossCount: 0 }, options = { recording: false, ...stored.settings };
   const code = stored.syncStatus?.code || 'idle';
   let currentArticle = null;
@@ -253,7 +271,8 @@ async function status() {
     rejected: state.quarantine.length, discarded: state.lossCount, sync: code,
     expiry: queueExpirySummary(state.rows, auth, wall, clockStable),
     current_article: currentArticle,
-    pairing: stored.pairing ? { user_code: stored.pairing.user_code, expires_at: stored.pairing.expires_at } : null, dashboard_url: DASHBOARD_ORIGIN };
+    pairing: stored.pairing ? { user_code: stored.pairing.user_code, expires_at: stored.pairing.expires_at } : null,
+    pairing_expired: !!stored.pairingExpired, dashboard_url: DASHBOARD_ORIGIN };
 }
 async function contentMessage(message, sender) {
   if (message.type === 'article.cancel') {
@@ -337,6 +356,7 @@ async function pageMessage(message) {
   switch (message.type) {
     case 'status': return status();
     case 'pair.start': return pairStart();
+    case 'pair.reissue': return pairStart(true);
     case 'pair.poll': return pairPoll();
     case 'recording': {
       if (!auth) throw new Error('link_required');

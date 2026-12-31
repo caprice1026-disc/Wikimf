@@ -227,3 +227,19 @@ def achievements(projection):
               ("reading-hour","継続した読書","読書時間を合計60分",summary["activity"]["active_ms"],3600000),
               ("two-languages","二つの言語","日英それぞれ1件の読書活動",sum(summary["by_wiki"][w]["activity_count"]>0 for w in RATES),2)]
     return [{"id":key,"name":name,"description":desc,"earned":value>=target,"progress":value,"target":target} for key,name,desc,value,target in values]
+
+
+def public_achievements(projection):
+    """Keep the achievement shape, but publish only attained milestones."""
+    return [
+        {
+            "id": item["id"],
+            "name": item["name"],
+            "description": item["description"],
+            "earned": True,
+            "target": item["target"],
+            "progress": item["target"],
+        }
+        for item in achievements(projection)
+        if item["earned"]
+    ]
