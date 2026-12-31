@@ -61,7 +61,8 @@ class Settings(context: Context) {
     }
     fun observeControl(changed: () -> Unit): () -> Unit {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key in setOf("epoch", "server_enabled", "deletion_markers", "cloud_consent", "paused", "api_url")) changed()
+            if (key in setOf("epoch", "server_enabled", "deletion_markers", "cloud_consent", "paused", "api_url") ||
+                (key == "sync_status" && status == RELINK_REQUIRED)) changed()
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
         return { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
@@ -94,11 +95,12 @@ class Settings(context: Context) {
         secure.edit().putString("device", Base64.encodeToString(packed, Base64.NO_WRAP)).commit()
         prefs.edit().remove("deletion_markers").putInt("epoch", 1).putBoolean("server_enabled", false).apply()
         cloudConsent = false
+        status = "クラウド記録停止中"
     }
-    fun unlink() = recordingLocked {
+    fun unlink(message: String = "未連携") = recordingLocked {
         controlOrder.invalidate(bindingChanged = true)
         secure.edit().clear().commit(); cloudConsent = false
-        prefs.edit().remove("deletion_markers").putInt("epoch", 1).putBoolean("server_enabled", false).apply(); status = "未連携"
+        prefs.edit().remove("deletion_markers").putInt("epoch", 1).putBoolean("server_enabled", false).apply(); status = message
     }
     companion object {
         private val controlOrders = java.util.WeakHashMap<SharedPreferences, RecordingControlOrder>()

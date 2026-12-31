@@ -92,6 +92,32 @@ class RecordingControlRegressionTest {
         }
     }
 
+    @Test fun invalidTokenOffersRelinkingWithoutDeletingOrTransferringQueuedData() = runBlocking {
+        fixture { settings, store, server ->
+            val row = event(1)
+            assertTrue(store.enqueue(device, row, null))
+            val original = store.rows(device).single().payload
+            for (status in listOf(403, 401)) {
+                server.enqueue(MockResponse().setResponseCode(status).setBody("""{"error":{"code":"insufficient_scope"}}"""))
+                assertTrue(SyncEngine(context).sync())
+                assertTrue(settings.device() == device && settings.cloudConsent)
+                assertFalse(settings.serverEnabled)
+                assertEquals(CHECK_LINK, settings.status)
+            }
+            server.enqueue(MockResponse().setResponseCode(401).setBody("""{"error":{"code":"invalid_device_token"}}"""))
+            assertTrue(SyncEngine(context).sync())
+            assertTrue(settings.device() == null && !settings.cloudConsent && !settings.serverEnabled)
+            assertEquals(RELINK_REQUIRED, Settings(context).status)
+            assertEquals(original, store.rows(device).single().payload)
+            val replacement = device.copy(deviceId = UUID.randomUUID().toString(), token = "new-fixture")
+            settings.saveDevice(replacement)
+            assertFalse(settings.cloudConsent)
+            assertNotEquals(RELINK_REQUIRED, settings.status)
+            assertTrue(store.rows(replacement).isEmpty())
+            assertEquals(original, store.rows(device).single().payload)
+        }
+    }
+
     @Test fun delayedAuthenticationFailureCannotDisableNewerAcceptedControl() = runBlocking {
         fixture { settings, store, server ->
             for (status in listOf(401, 403)) {
@@ -112,7 +138,9 @@ class RecordingControlRegressionTest {
     @Test fun workerFailureCannotTurnOffNewerControlOrReplacementOwner() = runBlocking {
         fixture { settings, store, server ->
             for (replaceOwner in listOf(false, true)) {
-                server.enqueue(MockResponse().setResponseCode(403).setBody("{\"error\":{\"code\":\"revoked\"}}").setBodyDelay(1, TimeUnit.SECONDS))
+                val rejected = if (replaceOwner) MockResponse().setResponseCode(401).setBody("""{"error":{"code":"invalid_device_token"}}""")
+                    else MockResponse().setResponseCode(403).setBody("""{"error":{"code":"revoked"}}""")
+                server.enqueue(rejected.setBodyDelay(1, TimeUnit.SECONDS))
                 val worker = async(Dispatchers.IO) { SyncEngine(context).sync() }
                 assertNotNull(withContext(Dispatchers.IO) { server.takeRequest(2, TimeUnit.SECONDS) })
                 val current = if (replaceOwner) device.copy(userId = "replacement-${device.userId}", token = "replacement-token") else device

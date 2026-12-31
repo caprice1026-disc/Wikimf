@@ -111,7 +111,9 @@ export function AccountPage() {
                         {sourceLabel(device.source)} ·{' '}
                         {device.revoked
                           ? '解除済み'
-                          : `最終利用 ${dateTime(device.last_used_at, timezone)}`}
+                          : device.last_used_at
+                            ? `読書記録の最終送信 ${dateTime(device.last_used_at, timezone)}`
+                            : '読書記録の送信なし'}
                       </p>
                     </div>
                     <button

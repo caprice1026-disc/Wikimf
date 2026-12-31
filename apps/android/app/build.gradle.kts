@@ -35,6 +35,7 @@ android {
         signingConfig = signingConfigs.getByName("debug")
         matchingFallbacks += listOf("release")
         buildConfigField("boolean", "ALLOW_LAN_HTTP", "true")
+        buildConfigField("String", "DEFAULT_API_URL", "\"\"")
     }
     buildTypes.create("lanLocal") {
         initWith(buildTypes.getByName("lan"))
@@ -46,10 +47,10 @@ android {
         applicationId = "org.wikimf.reader"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.1.5"
+        versionCode = 10
+        versionName = "0.1.6"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField("String", "DEFAULT_API_URL", "\"https://wikimf.example/api/v1\"")
+        buildConfigField("String", "DEFAULT_API_URL", "\"https://wikimf.yurufuwasystem.dev/api/v1\"")
         buildConfigField("boolean", "ALLOW_LAN_HTTP", "false")
     }
     buildFeatures { compose = true; buildConfig = true }

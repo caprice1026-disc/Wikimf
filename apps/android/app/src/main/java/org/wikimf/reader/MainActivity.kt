@@ -104,7 +104,8 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
-                if (tab == "reader" && !search && controller.status.isNotBlank()) Text(controller.status, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall)
+                val readerStatus = if (device == null && settings.status == RELINK_REQUIRED) RELINK_REQUIRED else controller.status
+                if (tab == "reader" && !search && readerStatus.isNotBlank()) Text(readerStatus, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall)
                 if (tab == "reader" && !search && controller.stateLabel.isNotBlank()) Text(controller.stateLabel, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall)
                 Box(Modifier.weight(1f)) {
                     key(renderGeneration) {
@@ -213,14 +214,16 @@ class MainActivity : ComponentActivity() {
     val syncNote = previousSyncNote(settings.status, queued)
     LaunchedEffect(device?.deviceId) {
         if (device != null) {
-            stats = runCatching { Api(settings).request("/me/stats") }.getOrNull()
-        }
+            stats = runCatching { Api(settings).request("/me/stats") }.onFailure {
+                if (it is ApiFailure && it.code == 401 && it.errorCode == "invalid_device_token") SyncEngine.schedule(context)
+            }.getOrNull()
+        } else pairingStatus = null
     }
     fun perform(block: suspend () -> Unit) { scope.launch { busy = true; try { block() } catch (failure: Exception) { if (failure is CancellationException) throw failure; pairingStatus = if (failure is ApiFailure && failure.errorCode == "authorization_pending") "Webで承認してから、もう一度確認してください" else "通信または認証に失敗しました。設定を確認してください" } finally { busy = false; changed() } } }
     Surface(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item { Text("Account", style = MaterialTheme.typography.headlineMedium) }
-            item { Text(device?.displayName ?: "未連携・ゲスト") }
+            item { Text(device?.displayName ?: if (syncMessage == RELINK_REQUIRED) RELINK_REQUIRED else "未連携・ゲスト") }
             if (device == null) {
                 item { Text(if (BuildConfig.ALLOW_LAN_HTTP) "PC で発行したトークンで LAN の Web にログインし、この端末の確認コードを承認してください。実 OAuth の確認は別に行います。" else "読む・検索する操作は連携なしで使えます。GoogleまたはGitHubでWebへログインし、この端末を明示的に承認してください。") }
                 item { OutlinedTextField(apiUrl, { apiUrl = it }, label = { Text(if (BuildConfig.ALLOW_LAN_HTTP) "wikimf API URL (LAN HTTP /api/v1)" else "wikimf API URL (HTTPS /api/v1)") }, singleLine = true, modifier = Modifier.fillMaxWidth()) }

@@ -235,7 +235,17 @@ class SyncEngine(private val context: Context) {
             if (!settings.controlOrder.current(binding, recording = false) || settings.device() != device) return@withContext true
             if (failure is ApiFailure && failure.errorCode == "recording_control_superseded") return@withContext false
             if (failure is ApiFailure && failure.errorCode == "recording_disabled") { settings.status = "クラウド記録停止中"; return@withContext true }
-            if (failure is ApiFailure && failure.code in setOf(401, 403)) { settings.recordingLocked { if (settings.controlOrder.current(binding, recording = false) && settings.device() == device && failure.current(settings)) { settings.status = "端末連携を確認してください"; settings.serverEnabled = false } }; return@withContext true }
+            if (failure is ApiFailure && failure.code in setOf(401, 403)) {
+                settings.recordingLocked {
+                    if (settings.controlOrder.current(binding, recording = false) && settings.device() == device && failure.current(settings)) {
+                        // Only the current server's definitive token rejection ends the binding.
+                        // The outbox stays bound to its original owner and device.
+                        if (failure.code == 401 && failure.errorCode == "invalid_device_token") settings.unlink(RELINK_REQUIRED)
+                        else { settings.status = CHECK_LINK; settings.serverEnabled = false }
+                    }
+                }
+                return@withContext true
+            }
             else settings.status = syncFailureMessage(failure)
             store.rows(device).forEach { store.retry(it) }
             false

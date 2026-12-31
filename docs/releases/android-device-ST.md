@@ -47,7 +47,7 @@ CI等で別管理の鍵を使う場合はPKCS12 keystoreを秘密保管先から
 
 配布時のAPK hashと証明書digestを検証記録と照合し、USB接続で `adb -s <実機serial> install -r <APKの絶対パス>` を実行するか、実機へAPKを転送して開く。既存debug版とは署名が異なるため、その上へ更新できない。署名エラー時に自動アンインストールせず、旧版の未送信queueと履歴を確認する。同じST鍵で署名した後続APKを更新し、設定・履歴が保持されることも確認する。
 
-Accountで、信頼できる証明書を持つ実HTTPS APIの `/api/v1` URLを保存する。初期値 `https://wikimf.example/api/v1` は接続できるサービスではない。URLを変更すると端末資格情報とクラウド同意が消えるため、新しい接続先へ明示的に連携し直す。release版にHTTP例外やTLS検証の無効化を追加して接続を通さない。
+通常版の初期値は `https://wikimf.yurufuwasystem.dev/api/v1`。上書き更新では保存済みの接続先を維持する。LAN 版は接続先を明示する。Account で URL を変更すると端末資格情報とクラウド同意が消えるため、新しい接続先へ明示的に連携し直す。release 版では HTTP 例外の追加や TLS 検証の無効化を行わない。
 
 Androidから連携を開始し、外部ブラウザの Dashboard から YurufuwaSystem 共通アカウントにログインする。端末に表示された確認コードを入力して承認し、Androidへ戻って「連携を確認」を行う。Dashboard側の収集とAndroid側のクラウド記録同意をONにしてから、日英記事を実際に読む。アカウントの本人確認や端末の認証情報を証跡へ貼らない。
 

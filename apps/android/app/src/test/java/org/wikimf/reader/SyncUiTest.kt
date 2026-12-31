@@ -4,6 +4,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SyncUiTest {
+    @Test fun linkProblemsTakePriorityEvenWhenCollectionIsOff() {
+        for (status in listOf(CHECK_LINK, RELINK_REQUIRED)) {
+            assertEquals(status, syncStatusMessage(status, queued = 2, cloudConsent = false, serverEnabled = false))
+            assertEquals(status, syncStatusMessage(status, serverEnabled = false))
+        }
+    }
+    @Test fun onlyStandardBuildsDefaultToTheHostedApi() {
+        if (BuildConfig.ALLOW_LAN_HTTP) assertTrue(BuildConfig.DEFAULT_API_URL.isEmpty())
+        else assertEquals("https://wikimf.yurufuwasystem.dev/api/v1", BuildConfig.DEFAULT_API_URL)
+    }
     @Test fun currentUnsentQueueTakesPriorityOverPreviousSuccess() {
         for (saved in listOf("前回の同期完了", "同期済み0件・隔離0件")) {
             assertEquals("未送信の記録があります（同期待ち）", syncStatusMessage(saved, queued=6))

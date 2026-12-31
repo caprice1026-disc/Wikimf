@@ -751,6 +751,10 @@ async function checkPrivacyAndAccount() {
   await page.reload();
   await page.getByText(displayName, { exact: true }).waitFor();
   await checkSavingAcrossSettings();
+  await page.getByText(/読書記録の最終送信/).waitFor();
+  devices[0].last_used_at = null;
+  await page.reload();
+  await page.getByText(/読書記録の送信なし/).waitFor();
   await page.getByRole('button', { name: '端末を解除', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: '解除する', exact: true }).click();
   await page.getByRole('button', { name: '解除済み', exact: true }).waitFor();

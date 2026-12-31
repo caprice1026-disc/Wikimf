@@ -4,6 +4,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
+internal const val RELINK_REQUIRED = "この端末の連携は無効になりました。Account で再連携してください。"
+internal const val CHECK_LINK = "端末連携を確認してください"
+
 // A notification only: queue contents and credentials never enter this stream.
 internal object SyncUiUpdates {
     private val revision = MutableStateFlow(0L)
@@ -12,8 +15,8 @@ internal object SyncUiUpdates {
 }
 
 internal fun syncStatusMessage(saved: String, queued: Int = 0, quarantined: Int = 0, cloudConsent: Boolean = true, serverEnabled: Boolean = true): String = when {
+    saved == RELINK_REQUIRED || saved == CHECK_LINK -> saved
     !cloudConsent || !serverEnabled -> if (queued > 0) "クラウド記録停止中（未送信を端末で保持）" else "クラウド記録停止中"
-    saved == "端末連携を確認してください" -> saved
     saved == "同期中" -> saved
     saved.startsWith("同期保留") && saved.contains("件") -> "同期保留（再試行可能）"
     saved.startsWith("同期保留") -> saved
