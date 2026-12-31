@@ -8,8 +8,10 @@ import android.os.Bundle
 import android.webkit.*
 import android.view.View
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -19,6 +21,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
@@ -37,6 +42,9 @@ class MainActivity : ComponentActivity() {
     private var savedWebView: Bundle? = null
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // The Reader uses a light Material theme, including under the system bars.
+        val lightBar = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+        enableEdgeToEdge(statusBarStyle = lightBar, navigationBarStyle = lightBar)
         savedWebView = savedInstanceState?.getBundle("reader")
         setContent { MaterialTheme { App() } }
     }
@@ -54,7 +62,7 @@ class MainActivity : ComponentActivity() {
         var search by rememberSaveable { mutableStateOf(false) }
         var menu by remember { mutableStateOf(false) }
         var external by remember { mutableStateOf<String?>(null) }
-        var actionDialog by remember { mutableStateOf<String?>(null) }
+        var unlinkDeviceId by remember { mutableStateOf<String?>(null) }
         var message by remember { mutableStateOf<String?>(null) }
         var tick by remember { mutableIntStateOf(0) }
         var renderGeneration by remember { mutableIntStateOf(0) }
@@ -64,7 +72,7 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(settings.apiUrl, foreground) { if (foreground) { Api(settings).refreshDashboardOrigin(); tick++ } }
         val controller = remember {
             ReaderController(this, settings, store, scope,
-                active = { foreground && focused && tab == "reader" && !search && external == null && actionDialog == null && message == null && !menu },
+                active = { foreground && focused && tab == "reader" && !search && external == null && unlinkDeviceId == null && message == null && !menu },
                 external = { external = it }, message = { message = it }, changed = { tick++ })
         }
         reader = controller
@@ -72,7 +80,7 @@ class MainActivity : ComponentActivity() {
             val unsubscribe = settings.observeControl { controller.activeChanged(); tick++ }
             onDispose { unsubscribe() }
         }
-        LaunchedEffect(tab, search, external, actionDialog, menu, message, foreground, focused, tick) { controller.activeChanged() }
+        LaunchedEffect(tab, search, external, unlinkDeviceId, menu, message, foreground, focused, tick) { controller.activeChanged() }
         BackHandler(search || tab == "account" || controller.canBack) {
             when { search -> search = false; tab == "account" -> tab = "reader"; controller.canBack -> controller.webView?.goBack() }
         }
@@ -83,15 +91,35 @@ class MainActivity : ComponentActivity() {
         }
         Scaffold(bottomBar = {
             NavigationBar {
-                NavigationBarItem(selected = tab == "reader", onClick = { tab = "reader"; search = false }, icon = { Text("▤") }, label = { Text("Reader") })
-                NavigationBarItem(selected = tab == "account", onClick = { tab = "account"; search = false }, icon = { Text("●") }, label = { Text("Account") })
+                NavigationBarItem(
+                    selected = tab == "reader",
+                    onClick = { tab = "reader"; search = false },
+                    icon = { Icon(painterResource(R.drawable.ic_reader), contentDescription = null) },
+                    label = { Text("Reader") }
+                )
+                NavigationBarItem(
+                    selected = tab == "account",
+                    onClick = { tab = "account"; search = false },
+                    icon = { Icon(painterResource(R.drawable.ic_account), contentDescription = null) },
+                    label = { Text("Account") }
+                )
             }
         }) { padding ->
             Column(Modifier.fillMaxSize().padding(padding)) {
-                if (tab == "reader" && !search) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                if (tab == "reader" && !search) Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     TextButton(enabled = controller.canBack, onClick = { controller.webView?.goBack() }) { Text("← 戻る") }
                     TextButton(enabled = controller.canForward, onClick = { controller.webView?.goForward() }) { Text("進む →") }
-                    TextButton(onClick = { settings.language = UrlPolicy.wiki(controller.url) ?: settings.language; search = true }) { Text("検索") }
+                    FilledTonalButton(
+                        onClick = {
+                            settings.language = UrlPolicy.wiki(controller.url) ?: settings.language
+                            search = true
+                        },
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                    ) { Text("検索") }
                     Box {
                         TextButton(onClick = { menu = true }) { Text("メニュー") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -105,14 +133,26 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 val readerStatus = if (device == null && settings.status == RELINK_REQUIRED) RELINK_REQUIRED else controller.status
-                if (tab == "reader" && !search && readerStatus.isNotBlank()) Text(readerStatus, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall)
+                if (tab == "reader" && !search && readerStatus.isNotBlank()) {
+                    Surface(color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            readerStatus, Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
                 if (tab == "reader" && !search && controller.stateLabel.isNotBlank()) Text(controller.stateLabel, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall)
-                Box(Modifier.weight(1f)) {
+                // A WebView can paint outside its Compose bounds and cover the toolbar.
+                Box(Modifier.weight(1f).clipToBounds()) {
                     key(renderGeneration) {
-                        AndroidView(factory = { controller.create(savedWebView.also { savedWebView = null }) }, update = { it.visibility = if (tab == "reader" && !search) View.VISIBLE else View.INVISIBLE }, modifier = Modifier.fillMaxSize())
+                        AndroidView(
+                            factory = { controller.create(savedWebView.also { savedWebView = null }) },
+                            update = { it.visibility = if (tab == "reader" && !search) View.VISIBLE else View.INVISIBLE },
+                            modifier = Modifier.fillMaxSize()
+                        )
                     }
                     if (search) SearchScreen(settings, store, owner, scope, onClose = { search = false }, onChoose = { openArticle(it, true) }, onExternal = { external = it })
-                    else if (tab == "account") AccountScreen(applicationContext, settings, store, device, scope, openBrowser = ::openBrowser, changed = { tick++ }, logout = { actionDialog = "logout" })
+                    else if (tab == "account") AccountScreen(applicationContext, settings, store, device, scope, openBrowser = ::openBrowser, changed = { tick++ }, logout = { unlinkDeviceId = device?.deviceId })
                     else if (controller.crashed) TextButton(onClick = { controller.crashed = false; renderGeneration++ }) { Text("Readerの描画が停止しました。再読み込み") }
                 }
             }
@@ -120,9 +160,21 @@ class MainActivity : ComponentActivity() {
         external?.let { url ->
             ExternalLinkDialog(url, onOpen = { target -> external = null; openBrowser(target) }, onCancel = { external = null })
         }
-        if (actionDialog == "logout") AlertDialog(onDismissRequest = { actionDialog = null }, title = { Text("端末連携を解除") }, text = { Text("未送信 ${store.count(owner)}件。クラウドの端末失効はDashboardで管理できます。") }, confirmButton = {
-            TextButton(onClick = { scope.launch { val success = SyncEngine(applicationContext).sync(); tick++; if (success && store.count(owner) == 0) { controller.stop("logout"); settings.unlink(); actionDialog = null; tick++ } else message = "未送信の記録があります。再試行するか破棄してください" } }) { Text("同期して解除") }
-        }, dismissButton = { TextButton(onClick = { controller.stop("logout"); store.discard(owner); settings.unlink(); actionDialog = null; tick++ }) { Text("未送信を破棄して解除") } })
+        LaunchedEffect(device?.deviceId) {
+            if (unlinkDeviceId != device?.deviceId) unlinkDeviceId = null
+        }
+        if (device != null && unlinkDeviceId == device.deviceId) {
+            UnlinkDialog(
+                settings, store, device,
+                sync = { SyncEngine(applicationContext).sync() },
+                onUnlinked = {
+                    controller.stop("logout")
+                    unlinkDeviceId = null
+                    tick++
+                },
+                onCancel = { unlinkDeviceId = null }
+            )
+        }
         message?.let { value -> AlertDialog(onDismissRequest = { message = null }, title = { Text("wikimf") }, text = { Text(value) }, confirmButton = { TextButton(onClick = { message = null }) { Text("閉じる") } }) }
         DisposableEffect(Unit) { onDispose { store.close() } }
     }
@@ -172,12 +224,25 @@ class MainActivity : ComponentActivity() {
             if (input.text.isBlank()) {
                 val viewed = remember(owner, language, historyGeneration) { store.history(owner, "viewed", language) }
                 val searched = remember(owner, language, historyGeneration) { store.history(owner, "searched", language) }
-                if (!settings.localConsent) Text("最近の記事を端末へ保存するにはAccountで同意してください。入力語は保存しません。", style = MaterialTheme.typography.bodySmall)
                 LazyColumn {
-                    listOf("最近見た記事" to viewed, "最近検索した記事" to searched).forEach { (label, entries) ->
+                    if (!settings.localConsent) item {
+                        Text("履歴を残すには Account で「端末内の記事履歴を保存」をオンにしてください。入力語は保存しません。",
+                            Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.bodyMedium)
+                    } else if (viewed.isEmpty() && searched.isEmpty()) item {
+                        Text("記事を開くと、この言語の履歴がここに表示されます。", Modifier.padding(vertical = 12.dp))
+                    }
+                    listOf("最近見た記事" to viewed, "検索結果から開いた記事" to searched).forEach { (label, entries) ->
+                        if (entries.isEmpty()) return@forEach
                         item { Text(label, Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.titleMedium) }
-                        if (entries.isEmpty()) item { Text("記事はありません") }
-                        items(entries) { hit -> Row { TextButton(onClick = { onChoose(hit) }, modifier = Modifier.weight(1f)) { Text(hit.title) }; TextButton(onClick = { store.removeHistory(owner, hit.url); historyGeneration++ }) { Text("削除") } } }
+                        items(entries) { hit ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(onClick = { onChoose(hit) }, modifier = Modifier.weight(1f)) { Text(hit.title) }
+                                TextButton(onClick = {
+                                    store.removeHistory(owner, hit.url)
+                                    historyGeneration++
+                                }) { Text("削除") }
+                            }
+                        }
                     }
                 }
             } else {
@@ -191,96 +256,6 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-    }
-}
-
-@Composable internal fun AccountScreen(
-    context: android.content.Context, settings: Settings, store: LocalStore, device: LinkedDevice?, scope: CoroutineScope,
-    openBrowser: (String) -> Unit, changed: () -> Unit, logout: () -> Unit
-) {
-    var localConsent by remember { mutableStateOf(settings.localConsent) }
-    var cloudConsent by remember(device?.userId) { mutableStateOf(settings.cloudConsent) }
-    var paused by remember { mutableStateOf(settings.paused) }
-    var apiUrl by remember { mutableStateOf(settings.apiUrl) }
-    var pairing by remember { mutableStateOf<JSONObject?>(null) }
-    var pairingStatus by remember { mutableStateOf<String?>(null) }
-    var stats by remember(device?.userId) { mutableStateOf<JSONObject?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    var pendingDiscard by remember(device?.deviceId) { mutableStateOf<PendingDiscardConfirmation?>(null) }
-    val syncRevision by SyncUiUpdates.changes.collectAsState()
-    val queued = remember(syncRevision, device?.userId) { device?.let { store.count(it.userId) } ?: 0 }
-    val quarantined = remember(syncRevision, device?.userId) { device?.let { store.quarantined(it.userId) } ?: 0 }
-    val syncMessage = syncStatusMessage(settings.status, queued, quarantined, cloudConsent, settings.serverEnabled)
-    val syncNote = previousSyncNote(settings.status, queued)
-    LaunchedEffect(device?.deviceId) {
-        if (device != null) {
-            stats = runCatching { Api(settings).request("/me/stats") }.onFailure {
-                if (it is ApiFailure && it.code == 401 && it.errorCode == "invalid_device_token") SyncEngine.schedule(context)
-            }.getOrNull()
-        } else pairingStatus = null
-    }
-    fun perform(block: suspend () -> Unit) { scope.launch { busy = true; try { block() } catch (failure: Exception) { if (failure is CancellationException) throw failure; pairingStatus = if (failure is ApiFailure && failure.errorCode == "authorization_pending") "Webで承認してから、もう一度確認してください" else "通信または認証に失敗しました。設定を確認してください" } finally { busy = false; changed() } } }
-    Surface(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item { Text("Account", style = MaterialTheme.typography.headlineMedium) }
-            item { Text(device?.displayName ?: if (syncMessage == RELINK_REQUIRED) RELINK_REQUIRED else "未連携・ゲスト") }
-            item { Text("共通ユーザーID（@ID）は作成後に変更できません。プロフィールで本人が変更できるのは表示名だけです。", style = MaterialTheme.typography.bodySmall) }
-            if (device == null) {
-                item { Text(if (BuildConfig.ALLOW_LAN_HTTP) "PC で発行したトークンで LAN の Web にログインし、この端末の確認コードを承認してください。実 OAuth の確認は別に行います。" else "読む・検索する操作は連携なしで使えます。GoogleまたはGitHubでWebへログインし、この端末を明示的に承認してください。") }
-                item { OutlinedTextField(apiUrl, { apiUrl = it }, label = { Text(if (BuildConfig.ALLOW_LAN_HTTP) "wikimf API URL (LAN HTTP /api/v1)" else "wikimf API URL (HTTPS /api/v1)") }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
-                item { Button(enabled = !busy, onClick = {
-                    runCatching { require(Api.validBase(apiUrl)); settings.apiUrl = apiUrl }.onSuccess {
-                        perform { val api = Api(settings); api.refreshDashboardOrigin(); pairing = api.request("/device-links", JSONObject().put("source", "android_reader").put("display_name", "Android Reader"), null); pairingStatus = null }
-                    }.onFailure { pairingStatus = if (BuildConfig.ALLOW_LAN_HTTP) "プライベートIPv4のLAN API URLを指定してください" else "HTTPSのAPI URLを指定してください" }
-                }) { Text(if (BuildConfig.ALLOW_LAN_HTTP) "LAN 検証ユーザーで端末連携" else "Google / GitHubで端末連携") } }
-                pairing?.let { grant ->
-                    item { Text("確認コード: ${grant.getString("user_code")}\n有効期限: ${grant.getString("expires_at")}") }
-                    item { Button(onClick = { val target = settings.dashboardOrigin?.let { DashboardUrls.pairing(settings.apiUrl, it, grant.getString("verification_url"), grant.getString("link_id"), BuildConfig.DEBUG, BuildConfig.ALLOW_LAN_HTTP) }; if (target != null) openBrowser(target) else pairingStatus = "安全な管理画面の連携URLを確認できません" }) { Text("Webでログイン・承認") } }
-                    item { Button(enabled = !busy, onClick = { perform {
-                        val result = Api(settings).request("/device-links/${grant.getString("link_id")}/exchange", JSONObject().put("device_secret", grant.getString("device_secret")), null)
-                        settings.saveDevice(LinkedDevice(result.getString("user_id"), result.getString("device_id"), result.getString("token"), result.getString("display_name")))
-                        settings.epoch = result.getInt("recording_epoch"); SyncEngine.schedule(context); pairing = null; pairingStatus = "連携済み。クラウド記録の同意を選んでください"; changed()
-                    } }) { Text("連携を確認") } }
-                }
-            }
-            stats?.let { value ->
-                val library = value.getJSONObject("library")
-                val activity = value.getJSONObject("activity")
-                item { Text("自動判定のある記事数 ${library.getLong("qualified_article_count")}\n読了記事数 ${library.getJSONObject("state_counts").getLong("completed")}\nアクティブ時間 ${activity.getLong("active_ms") / 60_000}分\n推定読書文字数 ${activity.getLong("estimated_unique_read_chars")}") }
-            }
-            item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("端末内の記事履歴を保存", Modifier.weight(1f)); Switch(checked = localConsent, onCheckedChange = { localConsent = it; settings.localConsent = it; changed() }) } }
-            item { Text("最近見た記事と検索結果から開いた記事を保存します。入力語は保存しません。検索語はWikipediaへ送られます。", style = MaterialTheme.typography.bodySmall) }
-            item { TextButton(onClick = { store.clearHistory(device?.userId ?: "guest"); changed() }) { Text("端末内の記事履歴をすべて消去") } }
-            if (device != null) {
-                item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("クラウド読書記録に同意", Modifier.weight(1f)); Switch(checked = cloudConsent, onCheckedChange = { cloudConsent = it; settings.cloudConsent = it; SyncEngine.schedule(context); changed() }) } }
-                item { Text("記事・時間・本文カバー率を非公開で同期します。Dashboardの収集許可も必要です。OFFの間は未送信を端末で保持し、再同意と収集許可後に同期します。不要な記録は再同意前に破棄できます。本文・入力語・Cookie・認証情報は計測イベントへ含めません。", style = MaterialTheme.typography.bodySmall) }
-                item { Row { Text("この端末で記録を一時停止", Modifier.weight(1f)); Switch(checked = paused, onCheckedChange = { paused = it; settings.paused = it; changed() }) } }
-                item { Text("同期状態: $syncMessage") }
-                item { Text("未送信 ${queued}件・隔離 ${quarantined}件") }
-                syncNote?.let { note -> item { Text(note, style = MaterialTheme.typography.bodySmall) } }
-                item { TextButton(onClick = { SyncEngine.schedule(context); changed() }) { Text("同期を再試行") } }
-                if (!cloudConsent || !settings.serverEnabled) item {
-                    if (queued + quarantined == 0) Text("破棄する未送信記録・隔離診断はありません", style = MaterialTheme.typography.bodySmall)
-                    else TextButton(onClick = {
-                        pendingDiscard = PendingDiscardConfirmation(device.deviceId, store.pendingDiscardSnapshot(device.userId))
-                    }) { Text("この端末の未送信記録を破棄") }
-                }
-                item { TextButton(onClick = logout) { Text("ログアウト / 端末連携解除") } }
-            }
-            pairingStatus?.let { item { Text(it) } }
-            if (busy) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-            item { Button(enabled = settings.dashboardOrigin != null, onClick = { settings.dashboardOrigin?.let { openBrowser(DashboardUrls.overview(it)) } }) { Text("Dashboardを開く") } }
-            item { TextButton(enabled = settings.dashboardOrigin != null, onClick = { settings.dashboardOrigin?.let { openBrowser(DashboardUrls.privacy(it)) } }) { Text("全端末の記録停止・削除・export・公開設定") } }
-        }
-    }
-    pendingDiscard?.let { confirmation ->
-        PendingDiscardDialog(confirmation, device?.displayName.orEmpty(), onConfirm = {
-            if (pendingDiscard === confirmation) {
-                pendingDiscard = null
-                if (!confirmPendingDiscard(settings, store, confirmation)) pairingStatus = "未送信や連携・同意の状態が変わりました。件数と設定を確認して、もう一度操作してください。"
-                changed()
-            }
-        }, onCancel = { pendingDiscard = null })
     }
 }
 

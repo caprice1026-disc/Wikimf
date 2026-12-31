@@ -58,7 +58,7 @@ assert.equal(duration(60 * 60000), '1時間');
 assert.equal(duration(69 * 60000), '1時間9分');
 assert.equal(dateTime(undefined, 'UTC'), '記録なし');
 const newYear = new Date('2026-12-31T15:05:00Z');
-assert.equal(libraryDate('2026-12-31T14:57:00Z', 'Asia/Tokyo', newYear), '2026-12-31');
+assert.equal(libraryDate('2026-12-31T14:57:00Z', 'Asia/Tokyo', newYear), '2026年12月31日');
 assert.equal(libraryDate('2026-12-31T15:01:00Z', 'Asia/Tokyo', newYear), '1月1日');
 assert.equal(libraryDate(null, 'UTC', newYear), '記録なし');
 assert.equal(localDate(newYear, 'Asia/Tokyo'), '2027-01-01');

@@ -35,7 +35,7 @@ object DashboardUrls {
         ?: runCatching { val uri = URI(api); if (uri.rawQuery != null) null else origin(uri, debug, lan) }.getOrNull()
 
     fun overview(base: String) = "$base/app"
-    fun privacy(base: String) = "$base/app/settings/privacy"
+    fun privacy(base: String) = "$base/app/settings/privacy#recording"
     fun article(base: String, id: String?) = if (id != null && uuid.matches(id)) "$base/app/articles/$id" else "$base/app/library"
 
     fun pairing(api: String, base: String, raw: String, linkId: String, debug: Boolean, lan: Boolean = false): String? = runCatching {

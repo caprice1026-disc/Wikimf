@@ -41,6 +41,10 @@ export const mutate = <T>(path: string, method: string, body?: unknown) =>
 
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiError) {
+    if (error.code === 'invalid_user_code')
+      return '確認コードが違います。連携する端末に表示された8文字を確認して、もう一度入力してください。';
+    if (error.code === 'device_link_already_approved')
+      return '別のアカウントで承認されています。連携する端末で新しいコードを発行してください。';
     if (error.status === 401) return 'ログインの有効期限が切れました。もう一度ログインしてください。';
     if (error.status === 404) return 'この記録は見つかりません。削除されたか、利用できないページです。';
     if (error.status === 429) return '操作が続いています。少し待ってから再試行してください。';
@@ -48,7 +52,8 @@ export function errorMessage(error: unknown): string {
       return 'この操作には、10分以内の本人確認が必要です。もう一度本人確認を行ってください。';
     if (error.status === 403)
       return 'この操作を完了できません。再読み込みしてログイン状態を確認してください。';
-    if (error.status === 410) return 'この端末連携は期限切れです。端末から連携をやり直してください。';
+    if (error.status === 410)
+      return 'このコードは期限切れか、すでに使用されています。未連携の場合は、元の端末で新しいコードを発行し、新しい確認ページを開いてください。';
   }
   return 'データを取得できませんでした。接続を確認して再試行してください。';
 }

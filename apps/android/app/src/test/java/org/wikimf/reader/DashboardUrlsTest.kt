@@ -8,7 +8,7 @@ class DashboardUrlsTest {
     @Test fun dashboardRoutesUseThePublicFrontendOrigin() {
         val base = DashboardUrls.base("https://api.example/api/v1", "https://dashboard.example/", false)!!
         assertEquals("https://dashboard.example/app", DashboardUrls.overview(base))
-        assertEquals("https://dashboard.example/app/settings/privacy", DashboardUrls.privacy(base))
+        assertEquals("https://dashboard.example/app/settings/privacy#recording", DashboardUrls.privacy(base))
         assertEquals("https://dashboard.example/app/articles/$id", DashboardUrls.article(base, id))
         assertEquals("https://dashboard.example/app/library", DashboardUrls.article(base, null))
         assertEquals("https://dashboard.example/app/library", DashboardUrls.article(base, "../settings"))

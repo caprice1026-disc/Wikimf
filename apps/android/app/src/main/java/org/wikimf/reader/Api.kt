@@ -218,9 +218,14 @@ class SyncEngine(private val context: Context) {
                     ready.add(row to event)
                 }
                 if (ready.isEmpty()) {
-                    settings.status = if (store.quarantined(device.userId) > 0) "隔離された記録があります" else if (store.count(device.userId) > 0) "再送を待っています" else "前回の同期完了"
-                    if (settings.cloudConsent && settings.serverEnabled && store.pending(device) in 1 until pendingBefore) return@repeat
-                    return@withContext !settings.cloudConsent || !settings.serverEnabled || store.pending(device) == 0
+                    val remaining = store.pending(device)
+                    settings.status = when {
+                        store.quarantined(device.userId) > 0 -> "隔離された記録があります"
+                        remaining > 0 -> "再送を待っています"
+                        else -> "前回の同期完了"
+                    }
+                    if (settings.cloudConsent && settings.serverEnabled && remaining in 1 until pendingBefore) return@repeat
+                    return@withContext !settings.cloudConsent || !settings.serverEnabled || remaining == 0
                 }
                 if (!settings.serverEnabled || !settings.cloudConsent) { settings.status = "クラウド記録停止中"; return@withContext true }
                 submit(api, store, device, ready, control)

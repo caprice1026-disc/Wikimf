@@ -6,6 +6,18 @@ import kotlinx.coroutines.flow.update
 
 internal const val RELINK_REQUIRED = "この端末の連携は無効になりました。Account で再連携してください。"
 internal const val CHECK_LINK = "端末連携を確認してください"
+internal const val WEB_RECORDING_STEPS = "Web で「全端末からのクラウド記録」をオンにして「設定を保存」を押してください。"
+
+internal fun syncBlockReason(cloudConsent: Boolean, serverEnabled: Boolean): String? = when {
+    !cloudConsent -> "この端末の同意がオフです。送るには Account の「クラウド読書記録に同意」をオンにしてください。"
+    !serverEnabled -> "前回の確認時は Web で記録が停止中でした。$WEB_RECORDING_STEPS"
+    else -> null
+}
+
+internal data class PendingCounts(val current: Int, val previous: Int) {
+    val previousNote: String? get() = if (previous == 0) null else
+        "以前の連携の未送信 ${previous}件（送信不可）"
+}
 
 // A notification only: queue contents and credentials never enter this stream.
 internal object SyncUiUpdates {
@@ -24,7 +36,7 @@ internal fun syncStatusMessage(saved: String, queued: Int = 0, quarantined: Int 
     quarantined > 0 -> "隔離された記録があります"
     saved.startsWith("クラウド記録停止中") -> "クラウド記録停止中"
     saved.startsWith("隔離された記録") -> "隔離された記録があります"
-    saved.startsWith("未送信") -> "前回の同期結果"
+    saved.startsWith("未送信") || saved == "再送を待っています" || saved == "再試行を待っています" -> "前回の同期結果"
     else -> saved
 }
 
@@ -35,9 +47,9 @@ internal fun previousSyncNote(saved: String, queued: Int): String? =
 
 internal fun recordingStatusMessage(linked: Boolean, cloudConsent: Boolean, serverEnabled: Boolean, paused: Boolean): String = when {
     paused -> "記録一時停止中"
-    !linked -> "クラウド記録はAccountで端末を連携し、読書記録に同意すると開始します"
-    !cloudConsent -> "端末は連携済みです。記録を開始するにはAccountで「クラウド読書記録に同意」をONにしてください"
-    !serverEnabled -> "クラウド収集はDashboardで有効にしてください"
+    !linked -> "ゲストで読めます。クラウドに記録するには Account で端末を連携してください。"
+    !cloudConsent -> "端末は連携済みです。記録するには Account で「クラウド読書記録に同意」をオンにしてください。"
+    !serverEnabled -> WEB_RECORDING_STEPS
     else -> ""
 }
 

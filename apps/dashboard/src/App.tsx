@@ -126,18 +126,18 @@ function LandingPage() {
       <section className="landing-features">
         <article>
           <Icon name="book" />
-          <h2>いつもの Wikipedia を読む</h2>
-          <p>Android Reader と Chrome 拡張で、日本語と英語の記事を記録できます。</p>
+          <h2>読む端末を連携する</h2>
+          <p>Chrome 拡張か Android Reader から連携を始めて、Web で8文字のコードを入力します。</p>
         </article>
         <article>
           <Icon name="history" />
           <h2>読んだところから振り返る</h2>
-          <p>本文の表示状況と読書時間から、閲覧、途中まで、読了を推定。自分で変更もできます。</p>
+          <p>日本語と英語の Wikipedia が対象です。読書時間や読んだ範囲を振り返り、読了の判定を直せます。</p>
         </article>
         <article>
           <Icon name="shield" />
           <h2>記録を自分で管理する</h2>
-          <p>記録の停止や履歴の保存・削除はいつでも可能です。公開する情報も自分で選べます。</p>
+          <p>記録は最初はオフです。アカウントで収集を許可し、記録したい端末ごとに同意します。</p>
         </article>
       </section>
     </BasicShell>
@@ -157,6 +157,9 @@ function LoginPage() {
       <section className="login-panel">
         <img className="login-art" src={journal} width="1536" height="1024" alt="" />
         <h1>続きは、あなたのページで。</h1>
+        {(allowedReturn.startsWith('/link-device/') || allowedReturn.startsWith('/device-link?')) && (
+          <p className="device-hint">連携したいアカウントでログインすると、確認コードの入力画面に戻ります。</p>
+        )}
         {lan ? (
           <a className="button login-button" href="/lan-login">検証ユーザーでログイン</a>
         ) : (
@@ -169,7 +172,8 @@ function LoginPage() {
               共通アカウントでログイン <span aria-hidden="true">↗</span>
             </a>
             <p className="muted small">
-              初めての方は共通のユーザー ID を作成します。すでにお持ちの方は、登録時と同じ方法でログインしてください。
+              初めての方は共通のユーザー ID（@ID）を作成します。作成後に変更できるのは表示名だけです。
+              すでに登録済みなら、登録時と同じ方法を選んでください。
             </p>
           </>
         )}

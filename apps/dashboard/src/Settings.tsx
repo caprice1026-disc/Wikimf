@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { mutate, setCsrfToken } from './api';
+import { ApiError, mutate, setCsrfToken } from './api';
 import { useMutation, useResource } from './hooks';
 import { dateTime, sourceLabel } from './format';
 import { ConfirmDialog, EmptyState, MutationNotice, PageHeader, Resource } from './components';
@@ -42,17 +42,41 @@ function LogoutButton() {
   );
 }
 
+function deviceDetails(device: Device, devices: Device[], timezone: string) {
+  // Browser profiles can have the same name and creation time. Only show a
+  // short part of the non-secret device ID, even when two suffixes coincide.
+  const suffix = device.device_id.slice(-6);
+  const matches = devices
+    .map((entry) => entry.device_id)
+    .filter((id) => id.endsWith(suffix))
+    .sort();
+  const number = matches.length > 1 ? `${suffix}-${matches.indexOf(device.device_id) + 1}` : suffix;
+  return `${sourceLabel(device.source)} · ${dateTime(device.created_at, timezone)} 連携 · 端末番号 ${number}`;
+}
+
+function deviceExpired(device: Device) {
+  return Date.parse(device.expires_at) <= Date.now();
+}
+
+function deviceStatus(device: Device, timezone: string) {
+  if (device.revoked) return '解除済み';
+  if (deviceExpired(device)) return '期限切れ';
+  return device.last_used_at
+    ? `読書記録の最終送信 ${dateTime(device.last_used_at, timezone)}`
+    : '読書記録の送信なし';
+}
+
 export function AccountPage() {
   const { user, privacy, displayName } = useAuth();
   const devices = useResource<Page<Device>>('/me/devices');
   const timezone = useTimezone();
   const mutation = useMutation();
-  const [confirmation, setConfirmation] = useState<Device>();
+  const [confirmation, setConfirmation] = useState<{ device: Device; details: string }>();
   const lan = import.meta.env.VITE_LAN_TEST_MODE === '1';
 
   async function unlink() {
     if (!confirmation) return;
-    const path = `/me/devices/${confirmation.device_id}`;
+    const path = `/me/devices/${confirmation.device.device_id}`;
     if (await mutation.run(() => mutate(path, 'DELETE'), '連携を解除しました。')) {
       setConfirmation(undefined);
       devices.reload();
@@ -62,7 +86,7 @@ export function AccountPage() {
     <div className="narrow-page">
       <PageHeader
         title="Account & devices"
-        description="アカウントと、あなたの読書を記録する端末。"
+        description="アカウントと、読書を記録する端末を管理します。"
       />
       <SettingsTabs />
       <ReauthenticationPanel />
@@ -74,7 +98,7 @@ export function AccountPage() {
         {!lan && (
           <>
             <p className="muted">
-              表示名の変更や Google・GitHub の連携は共通アカウントで行います。
+              共通ユーザーID（@ID）は作成後に変更できません。プロフィールで本人が変更できるのは表示名だけです。
               表示名は次に wikimf にログインしたときに更新されます。
             </p>
             <a
@@ -96,38 +120,42 @@ export function AccountPage() {
       <section className="panel" id="devices" tabIndex={-1}>
         <h2>連携端末</h2>
         <p className="muted">
-          Android Reader または Chrome Extension
-          で「アカウント連携」を選び、表示された確認ページを開いてください。
+          Chrome 拡張の「アカウントと連携」か、Android Reader の「Account」から連携を始めます。
+          端末に表示された8文字のコードを Web で入力し、承認してください。
+        </p>
+        <p className="device-hint">
+          必要な記録は解除前に同期してください。再連携しても、以前の未送信記録は引き継げません。
+          端末内の履歴や未送信記録も消したい場合は、先に各端末で削除してください。
         </p>
         <Resource value={devices}>
           {(data) =>
             data.items.length ? (
               <div className="management-list">
-                {data.items.map((device) => (
-                  <div className="management-row" key={device.device_id}>
-                    <div>
-                      <strong>{device.display_name}</strong>
-                      <p>
-                        {sourceLabel(device.source)} ·{' '}
-                        {device.revoked
-                          ? '解除済み'
-                          : device.last_used_at
-                            ? `読書記録の最終送信 ${dateTime(device.last_used_at, timezone)}`
-                            : '読書記録の送信なし'}
-                      </p>
+                {data.items.map((device) => {
+                  const details = deviceDetails(device, data.items, timezone);
+                  const status = deviceStatus(device, timezone);
+                  const label = device.revoked ? '解除済み' : '端末を解除';
+                  return (
+                    <div className="management-row" key={device.device_id}>
+                      <div>
+                        <strong>{device.display_name}</strong>
+                        <p>{details}</p>
+                        {!device.revoked && <p>{status}</p>}
+                      </div>
+                      <button
+                        className="secondary"
+                        disabled={mutation.busy || device.revoked}
+                        aria-label={`${label}　${device.display_name}　${details}${device.revoked ? '' : '　' + status}`}
+                        onClick={() => {
+                          mutation.clear();
+                          setConfirmation({ device, details });
+                        }}
+                      >
+                        {label}
+                      </button>
                     </div>
-                    <button
-                      className="secondary"
-                      disabled={mutation.busy || device.revoked}
-                      onClick={() => {
-                        mutation.clear();
-                        setConfirmation(device);
-                      }}
-                    >
-                      {device.revoked ? '解除済み' : '端末を解除'}
-                    </button>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             ) : (
               <EmptyState
@@ -151,7 +179,7 @@ export function AccountPage() {
       </section>
       {confirmation && (
         <ConfirmDialog
-          title={`${confirmation.display_name} を解除しますか？`}
+          title={`${confirmation.device.display_name} を解除しますか？`}
           label="解除する"
           busy={mutation.busy}
           onClose={() => {
@@ -160,8 +188,15 @@ export function AccountPage() {
           }}
           onConfirm={unlink}
         >
-          <p>
-            この端末からの記録の送信を止めます。未送信の記録は端末側で破棄するか、もう一度連携して送信してください。すでにある読書履歴は残ります。
+          <p><strong>{confirmation.details}</strong></p>
+          <p>{deviceStatus(confirmation.device, timezone)}</p>
+          <p>この端末のサーバー側の認証を無効にします。同期済みの読書履歴は残ります。</p>
+          <p className="warning-note">
+            再連携しても、以前の未送信記録は引き継げません。
+            {deviceExpired(confirmation.device)
+              ? 'この連携は期限切れのため、未送信記録を同期できません。'
+              : '必要な記録は解除前に同期してください。'}
+            端末内の履歴や未送信記録を消したい場合も、先に各端末で操作してください。
           </p>
           <MutationNotice value={mutation} />
         </ConfirmDialog>
@@ -273,15 +308,102 @@ export function ReauthenticationPanel() {
   );
 }
 
+const scopes: Record<string, string> = {
+  'reading:write': '読書活動の送信',
+  'reading:read': '自分の読書記録の取得',
+  'profile:read': 'アカウントの基本情報の取得',
+};
+
+function PairingRequest({ data }: { data: DeviceLink }) {
+  const mutation = useMutation();
+  const [code, setCode] = useState('');
+  const [approved, setApproved] = useState(data.approved);
+  const input = useRef<HTMLInputElement>(null);
+  const timezone = useTimezone();
+  const expired = mutation.error instanceof ApiError &&
+    (mutation.error.status === 410 || mutation.error.code === 'device_link_already_approved');
+  const invalid = mutation.error instanceof ApiError && mutation.error.code === 'invalid_user_code';
+
+  useEffect(() => {
+    if (invalid) {
+      input.current?.focus();
+      input.current?.select();
+    }
+  }, [invalid]);
+
+  if (approved) {
+    const nextStep = data.source === 'chrome_extension'
+      ? 'Chrome 拡張を開き直すと、連携結果を確認できます。'
+      : 'Android Reader の「Account」に戻り、「連携を確認」を押してください。';
+    return (
+      <div className="panel pairing-approved" role="status">
+        <span aria-hidden="true">✓</span>
+        <h2>端末の連携を承認しました。</h2>
+        <p>{nextStep}</p>
+        <p className="muted">記録を始めるには、アカウントで収集を許可し、端末でも記録に同意します。</p>
+        <Link className="button secondary" to="/app/settings/account">連携端末を確認 →</Link>
+      </div>
+    );
+  }
+
+  async function approve() {
+    if (mutation.busy || expired) return;
+    const ok = await mutation.run(() =>
+      mutate(`/device-links/${encodeURIComponent(data.link_id)}/approve`, 'POST', { user_code: code })
+    );
+    if (ok) setApproved(true);
+  }
+
+  return (
+    <form
+      className="panel pairing-form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void approve();
+      }}
+    >
+      <h2>{data.display_name}</h2>
+      <p className="muted">{sourceLabel(data.source)} · 有効期限 {dateTime(data.expires_at, timezone)}</p>
+      <p>この端末に許可する操作</p>
+      <ul>
+        {data.scopes.map((scope) => <li key={scope}>{scopes[scope] ?? scope}</li>)}
+      </ul>
+      <label className="field">
+        端末に表示された確認コード
+        <input
+          ref={input}
+          value={code}
+          onChange={(event) => {
+            setCode(event.target.value.trim().toUpperCase());
+            mutation.clear();
+          }}
+          disabled={expired || mutation.busy}
+          autoComplete="one-time-code"
+          spellCheck={false}
+          required
+          maxLength={8}
+          pattern="[0-9A-F]{8}"
+          aria-describedby="code-help"
+          aria-invalid={invalid}
+          placeholder="例 A3F09B2C"
+        />
+      </label>
+      <p id="code-help" className="muted small">
+        0〜9 と A〜F の8文字です。自分で連携を始めた端末だけを承認してください。
+      </p>
+      <MutationNotice value={mutation} />
+      <button disabled={mutation.busy || expired || !/^[0-9A-F]{8}$/.test(code)}>
+        この端末を承認する
+      </button>
+    </form>
+  );
+}
+
 export function PairingPage() {
   const { linkId } = useParams();
   const [params] = useSearchParams();
   const id = linkId || params.get('id') || '';
   const value = useResource<DeviceLink>(id ? `/device-links/${encodeURIComponent(id)}` : null);
-  const mutation = useMutation();
-  const [code, setCode] = useState('');
-  const [approved, setApproved] = useState(false);
-  const timezone = useTimezone();
   return (
     <div className="pairing-page">
       <header className="pairing-header">
@@ -289,84 +411,18 @@ export function PairingPage() {
         <ThemeButton />
       </header>
       <main>
-        <PageHeader
-          title="端末を連携する"
-          description="元の端末に表示された内容と、一致しているか確認してください。"
-        />
+        <PageHeader title="端末を連携する" description="連携する端末と、許可する操作を確認してください。" />
         {!id ? (
           <EmptyState
             title="連携リクエストがありません。"
-            description="Reader または Chrome Extension でアカウント連携を始め、表示された確認ページを開いてください。"
+            description="Android Reader または Chrome 拡張から連携を始め、表示された確認ページを開いてください。"
           />
         ) : (
           <Resource value={value}>
-            {(data) =>
-              data.approved || approved ? (
-                <div className="panel pairing-approved" role="status">
-                  <span>✓</span>
-                  <h2>端末の連携を承認しました。</h2>
-                  <p>
-                    元の端末に戻り「連携を確認」を選んでください。記録を始める前に、端末で同意を確認します。
-                  </p>
-                  <Link className="button secondary" to="/app/settings/account">
-                    連携端末を確認 →
-                  </Link>
-                </div>
-              ) : (
-                <form
-                  className="panel"
-                  onSubmit={async (event) => {
-                    event.preventDefault();
-                    if (
-                      await mutation.run(() =>
-                        mutate(`/device-links/${id}/approve`, 'POST', { user_code: code.trim() })
-                      )
-                    )
-                      setApproved(true);
-                  }}
-                >
-                  <h2>{data.display_name}</h2>
-                  <p className="muted">
-                    {sourceLabel(data.source)} · 期限 {dateTime(data.expires_at, timezone)}
-                  </p>
-                  <p>この端末に許可する操作</p>
-                  <ul>
-                    {data.scopes.map((scope) => (
-                      <li key={scope}>
-                        {scope === 'reading:write'
-                          ? '読書活動の送信'
-                          : scope === 'reading:read'
-                            ? '自分の読書記録の取得'
-                            : scope === 'profile:read'
-                              ? 'アカウントの基本情報の取得'
-                              : scope}
-                      </li>
-                    ))}
-                  </ul>
-                  <label className="field">
-                    端末に表示された確認コード
-                    <input
-                      value={code}
-                      onChange={(event) => setCode(event.target.value)}
-                      autoComplete="off"
-                      required
-                      maxLength={32}
-                      placeholder="例: ABCD-1234"
-                    />
-                  </label>
-                  <p className="muted small">
-                    自分が開始した端末のリクエストだけを承認してください。このページを開いただけでは承認されません。
-                  </p>
-                  <button disabled={mutation.busy || !code.trim()}>この端末を承認する</button>
-                  <MutationNotice value={mutation} />
-                </form>
-              )
-            }
+            {data => <PairingRequest key={data.link_id} data={data} />}
           </Resource>
         )}
-        <Link className="back-link" to="/app">
-          ← Dashboard に戻る
-        </Link>
+        <Link className="back-link" to="/app">← ダッシュボードに戻る</Link>
       </main>
     </div>
   );

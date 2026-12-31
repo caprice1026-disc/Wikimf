@@ -85,8 +85,9 @@ export function ArticlePage() {
                 )
               }
             />
-            <p className="muted small">
-              Chrome Extension または Android Reader で読むと、wikimf に記録されます。
+            <p className="muted small recording-guide">
+              <Link to="/app/settings/privacy#recording">アカウントの記録設定</Link>
+              「全端末からのクラウド記録」をオンにして「設定を保存」を押し、連携した端末でも記録を許可してください。
             </p>
             <section className="article-state">
               <StatusChip state={data.effective_state} />

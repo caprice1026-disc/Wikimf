@@ -224,6 +224,46 @@ test('a denied article status hides the old identity and subsequent popup refres
   assert.equal(attempts, 1);
   assert.deepEqual(h.data.credentials, h.auth);
 });
+test('only explicit reissue replaces a pending code and polling respects the server interval', async t => {
+  const h = await worker(t);
+  await h.message({ type: 'logout' });
+  let starts = 0, polls = 0;
+  const opened = [];
+  globalThis.chrome.tabs.create = async ({ url }) => opened.push(url);
+  globalThis.fetch = async url => {
+    if (url.endsWith('/exchange')) {
+      polls++;
+      return Response.json({ error: { code: 'authorization_pending' } }, { status: 409 });
+    }
+    assert.ok(url.endsWith('/device-links'));
+    const id = crypto.randomUUID();
+    return Response.json({
+      user_code: ++starts === 1 ? 'A3F09B2C' : '01ABCDEF',
+      link_id: id, device_secret: 'fixture', poll_interval_seconds: 12,
+      expires_at: new Date(Date.now() + 300000).toISOString(),
+      verification_url: 'https://dashboard.fixture/link-device/' + id,
+    });
+  };
+  const start = () => h.message({ type: 'pair.start' });
+  await Promise.all([start(), start()]);
+  const before = Date.now();
+  await start();
+  await h.message({ type: 'pair.poll' });
+  assert.equal(polls, 1);
+  assert.ok(h.data.pairing.next_poll_at >= before + 12000);
+  assert.equal(opened.length, 1);
+  assert.equal((await h.message({ type: 'status' })).pairing.user_code, 'A3F09B2C');
+  await h.message({ type: 'pair.reissue' });
+  assert.equal(opened.length, 2);
+  assert.equal(starts, 2);
+  assert.equal(h.data.pairing.user_code, '01ABCDEF');
+  globalThis.fetch = async () => Response.json({}, { status: 410 });
+  assert.equal((await h.message({ type: 'pair.poll' })).expired, true);
+  const expired = await h.message({ type: 'status' });
+  assert.equal(expired.pairing, null);
+  assert.equal(expired.pairing_expired, true);
+});
+
 test('a new device link starts with recording off and no retry deadline inherited from the previous device', async t => {
   const h = await worker(t);
   assert.equal((await h.message({ type: 'logout' })).linked, false);
@@ -238,6 +278,7 @@ test('a new device link starts with recording off and no retry deadline inherite
   assert.equal((await h.message({ type: 'pair.poll' })).linked, true);
   const state = await h.message({ type: 'status' });
   assert.equal(state.recording, false);
+  assert.equal(state.sendQueued, true);
   assert.equal(state.recording_enabled, false);
   assert.equal(state.queued, 0);
   assert.equal(state.sync, 'idle');

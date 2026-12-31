@@ -187,6 +187,14 @@ class LocalStore(context: Context) : SQLiteOpenHelper(context, "wikimf.sqlite", 
     fun queueBytes(): Long = readableDatabase.rawQuery("SELECT COALESCE(SUM(length(CAST(payload AS BLOB))),0) FROM outbox", null).use { it.moveToFirst(); it.getLong(0) }
     fun count(owner: String): Int = readableDatabase.rawQuery("SELECT COUNT(*) FROM outbox WHERE owner=?", arrayOf(owner)).use { it.moveToFirst(); it.getInt(0) }
     fun pending(device: LinkedDevice): Int = readableDatabase.rawQuery("SELECT COUNT(*) FROM outbox WHERE owner=? AND device=?", arrayOf(device.userId, device.deviceId)).use { it.moveToFirst(); it.getInt(0) }
+    internal fun pendingCounts(device: LinkedDevice): PendingCounts = readableDatabase.rawQuery(
+        "SELECT COUNT(CASE WHEN device=? THEN 1 END), COUNT(*) FROM outbox WHERE owner=?",
+        arrayOf(device.deviceId, device.userId)
+    ).use {
+        it.moveToFirst()
+        val current = it.getInt(0)
+        PendingCounts(current, it.getInt(1) - current)
+    }
     fun quarantined(owner: String): Int = readableDatabase.rawQuery("SELECT COUNT(*) FROM diagnostics WHERE owner=?", arrayOf(owner)).use { it.moveToFirst(); it.getInt(0) }
     fun rows(device: LinkedDevice): List<QueueRow> = readableDatabase.rawQuery("SELECT id,owner,device,payload,pending_url,attempt FROM outbox WHERE owner=? AND device=? AND next_try<=? ORDER BY created, rowid LIMIT 50", arrayOf(device.userId, device.deviceId, System.currentTimeMillis().toString())).use { cursor ->
         buildList { while (cursor.moveToNext()) add(QueueRow(cursor.getString(0), cursor.getString(1), cursor.getString(2), cursor.getString(3), if (cursor.isNull(4)) null else cursor.getString(4), cursor.getInt(5))) }
@@ -208,20 +216,28 @@ class LocalStore(context: Context) : SQLiteOpenHelper(context, "wikimf.sqlite", 
     fun quarantine(id: String, reason: String) { quarantineWhere("id=?", arrayOf(id), reason) }
     fun retry(row: QueueRow, retryAfterMs: Long = 0) { if (writableDatabase.update("outbox", ContentValues().apply { put("attempt", row.attempt + 1); put("next_try", System.currentTimeMillis() + maxOf(retryAfterMs, SecurityPolicy.nextBackoff(row.attempt)) + kotlin.random.Random.nextLong(500)) }, "id=?", arrayOf(row.id)) > 0) SyncUiUpdates.changed() }
     fun discard(owner: String) { val deleted = writableDatabase.delete("outbox", "owner=?", arrayOf(owner)) + writableDatabase.delete("diagnostics", "owner=?", arrayOf(owner)); if (deleted > 0) SyncUiUpdates.changed() }
-    internal fun pendingDiscardSnapshot(owner: String): PendingDiscardSnapshot {
-        fun ids(table: String) = readableDatabase.rawQuery("SELECT id FROM $table WHERE owner=?", arrayOf(owner)).use { cursor ->
+    internal fun pendingDiscardSnapshot(owner: String, onlyDevice: String? = null): PendingDiscardSnapshot {
+        val selection = if (onlyDevice == null) "owner=?" else "owner=? AND device=?"
+        val args = if (onlyDevice == null) arrayOf(owner) else arrayOf(owner, onlyDevice)
+        fun ids(table: String) = readableDatabase.rawQuery("SELECT id FROM $table WHERE $selection", args).use { cursor ->
             buildSet { while (cursor.moveToNext()) add(cursor.getString(0)) }
         }
-        return PendingDiscardSnapshot(owner, ids("outbox"), ids("diagnostics"))
+        // Diagnostics belong to an account, not a device. Unlinking never clears them.
+        val diagnostics = if (onlyDevice == null) ids("diagnostics") else emptySet()
+        return PendingDiscardSnapshot(owner, ids("outbox"), diagnostics, onlyDevice)
     }
     internal fun discardConfirmed(snapshot: PendingDiscardSnapshot): Boolean {
         val db = writableDatabase
         db.beginTransaction()
         try {
             // A changed count or replaced row requires a new confirmation, including same-count changes.
-            if (pendingDiscardSnapshot(snapshot.owner) != snapshot) return false
-            db.delete("outbox", "owner=?", arrayOf(snapshot.owner))
-            db.delete("diagnostics", "owner=?", arrayOf(snapshot.owner))
+            if (pendingDiscardSnapshot(snapshot.owner, snapshot.onlyDevice) != snapshot) return false
+            if (snapshot.onlyDevice != null) {
+                db.delete("outbox", "owner=? AND device=?", arrayOf(snapshot.owner, snapshot.onlyDevice))
+            } else {
+                db.delete("outbox", "owner=?", arrayOf(snapshot.owner))
+                db.delete("diagnostics", "owner=?", arrayOf(snapshot.owner))
+            }
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
         SyncUiUpdates.changed()

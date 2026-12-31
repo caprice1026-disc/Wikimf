@@ -153,7 +153,10 @@ try {
   results.push({ check: 'queue_full-real-append-refused-and-retained', rows: full.rows.length, passed: true });
   if (!process.argv.includes('--baseline')) await assertPopup('queue_full', true);
   await popup.locator('#dataOperations').evaluate(element => element.open = true);
-  popup.once('dialog', dialog => dialog.accept()); await popup.locator('#discard').click();
+  const inlineDialog = await popup.locator('#discardDialog').count();
+  if (!inlineDialog) popup.once('dialog', dialog => dialog.accept());
+  await popup.locator('#discard').click();
+  if (inlineDialog) await popup.locator('#confirmDiscard').click();
   await popup.waitForFunction(() => chrome.storage.local.get('outbox').then(value => value.outbox.rows.length === 0));
   await assertResumed();
   results.push({ check: 'queue_full-popup-discard-restores-lease-and-observation', passed: true });

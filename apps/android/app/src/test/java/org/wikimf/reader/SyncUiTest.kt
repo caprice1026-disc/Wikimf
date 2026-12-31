@@ -4,6 +4,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SyncUiTest {
+    @Test fun previousDeviceEventsAreSeparateFromCurrentSyncStatus() {
+        val counts = PendingCounts(current = 0, previous = 1)
+        assertTrue(counts.previousNote!!.contains("未送信 1件"))
+        assertTrue(counts.previousNote!!.contains("送信不可"))
+        assertNull(PendingCounts(1, 0).previousNote)
+        assertEquals("前回の同期完了", syncStatusMessage("前回の同期完了", counts.current))
+        assertFalse(syncStatusMessage("再送を待っています", counts.current).contains("待っ"))
+        assertNull(previousSyncNote("前回の同期完了", counts.current))
+    }
+
     @Test fun linkProblemsTakePriorityEvenWhenCollectionIsOff() {
         for (status in listOf(CHECK_LINK, RELINK_REQUIRED)) {
             assertEquals(status, syncStatusMessage(status, queued = 2, cloudConsent = false, serverEnabled = false))
@@ -42,11 +52,20 @@ class SyncUiTest {
             when {
                 !linked -> assertTrue(message.contains("端末を連携"))
                 !consent -> { assertTrue(message.contains("端末は連携済み"));assertTrue(message.contains("読書記録に同意"));assertFalse(message.contains("端末を連携")) }
-                !collection -> assertEquals("クラウド収集はDashboardで有効にしてください",message)
+                !collection -> assertEquals(WEB_RECORDING_STEPS, message)
                 else -> assertEquals("",message)
             }
         }
     }
+    @Test fun sendingRequiresBothPermissionsRegardlessOfNewRecordingPause() {
+        for (server in listOf(false, true)) {
+            assertTrue(syncBlockReason(false, server)!!.contains("クラウド読書記録に同意"))
+        }
+        assertTrue(syncBlockReason(true, false)!!.contains("全端末からのクラウド記録"))
+        assertTrue(syncBlockReason(true, false)!!.contains("設定を保存"))
+        assertNull(syncBlockReason(true, true))
+    }
+
     @Test fun legacySavedCountsNeverCompeteWithLiveCounts() {
         assertEquals("前回の同期結果", syncStatusMessage("未送信0件・隔離0件"))
         assertEquals("クラウド記録停止中", syncStatusMessage("クラウド記録停止中・未送信2件を端末で保持"))

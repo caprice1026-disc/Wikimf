@@ -42,9 +42,9 @@ export function localDate(date: Date, timezone: string) {
 export function libraryDate(value: string | null, timezone: string, now = new Date()) {
   if (!value || !Number.isFinite(Date.parse(value))) return dateTime(value, timezone);
   const day = localDate(new Date(value), timezone);
-  return day.slice(0, 4) === localDate(now, timezone).slice(0, 4)
-    ? dateTime(value, timezone, true)
-    : day;
+  const monthDay = dateTime(value, timezone, true);
+  const year = day.slice(0, 4);
+  return year === localDate(now, timezone).slice(0, 4) ? monthDay : `${year}年${monthDay}`;
 }
 
 export function shiftDate(value: string, days: number) {

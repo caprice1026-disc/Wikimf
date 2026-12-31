@@ -38,7 +38,9 @@ POST `/auth/logout` (web + CSRF) removes the current Wikimf web session. Neither
 
 ## Privacy and account data
 
-GET/PATCH `/me/privacy`: `{collection_enabled,consent_version,profile_public,publish_total_time,publish_achievements,timezone,display_name}`. Collection defaults false, profile defaults private. The display_name field is read-only. PATCH accepts the other listed fields. Cloud opt-in requires consent_version `privacy-v1`. GET `/profiles/{user_id}` anonymous → `{user_id,display_name,active_ms:null|number,achievements:null|[earned items]}`; HTTP404 if private. No article/history data.
+GET/PATCH `/me/privacy` returns `{collection_enabled,consent_version,profile_public,publish_total_time,publish_achievements,timezone,display_name}`. Collection defaults false, profile defaults private. The display_name field is read-only. PATCH accepts the other listed fields. Cloud opt-in requires consent_version `privacy-v1`.
+
+Anonymous GET `/profiles/{user_id}` returns HTTP 404 for a private profile. A public profile returns `{user_id,display_name,active_ms:null|number,achievements:null|[earned items]}`. The two sharing settings are independent. Each disabled field is null. Public achievements contain only `id`, `name`, `description`, `earned: true`, `target` and `progress`. Public `progress` always equals the milestone's `target` for compatibility. Only the owner's `/me/achievements` reports actual progress. Article lists and reading history remain private.
 
 DELETE `/me/history` → `{deleted:true,recording_epoch}`. POST `/me/export` returns JSON `{export_version:1,user:{…},privacy:{…},articles:[records],activities:[…],events:[…]}` with no tokens/identity subjects. DELETE `/me` requires `{confirmation:"DELETE"}` → `{deleted:true}` and invalidates sessions/devices.
 

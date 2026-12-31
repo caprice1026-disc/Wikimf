@@ -85,8 +85,8 @@ export function EmptyLibrary({ heading }: EmptyHeading) {
       illustrated
       description={
         paused
-          ? 'クラウド記録は停止中です。読書を記録するには、設定でクラウド記録をオンにし、Android Reader または Chrome 拡張を連携してください。'
-          : '連携した Android Reader または Chrome 拡張で Wikipedia を読むと、ここに記録が表示されます。'
+          ? '「全端末からのクラウド記録」をオンにして「設定を保存」を押します。次に Chrome 拡張か Android Reader を連携し、端末でも記録を許可してください。'
+          : 'Chrome 拡張か Android Reader を連携し、端末でも記録を許可してください。Wikipedia を読むと、ここに記録が表示されます。'
       }
     >
       {paused && (
@@ -117,6 +117,9 @@ export function EmptyActivity({ heading }: EmptyHeading) {
 
 export function ErrorNotice({ error, retry }: { error: unknown; retry?: () => void }) {
   const location = useLocation();
+  if (error instanceof ApiError && ['invalid_user_code', 'device_link_expired', 'device_link_already_approved'].includes(error.code)) {
+    return <p className="error-notice" role="alert">{errorMessage(error)}</p>;
+  }
   const reauth = error instanceof ApiError && error.code === 'reauthentication_required';
   const settings = location.pathname.includes('/privacy')
     ? '/app/settings/privacy'
@@ -528,6 +531,7 @@ export function ConfirmDialog({
         if (!busy) onClose();
       }}
       aria-labelledby="confirm-title"
+      aria-describedby="confirm-copy"
     >
       <form
         onSubmit={(event) => {
@@ -536,7 +540,7 @@ export function ConfirmDialog({
         }}
       >
         <h2 id="confirm-title">{title}</h2>
-        <div className="dialog-copy">{children}</div>
+        <div id="confirm-copy" className="dialog-copy">{children}</div>
         {requireWord && (
           <label className="field">
             確認のため DELETE と入力してください
