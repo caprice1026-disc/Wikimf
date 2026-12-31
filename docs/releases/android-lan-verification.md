@@ -65,7 +65,7 @@ OAuth の Google/GitHub ボタンは今回使いません。LAN 用バナーの�
 
 GitHub Actionsのartifact **wikimf-lan-ci-test-apk** はCI内の一時署名によるテスト専用です。配布用LAN local APKの更新には使いません。秘密鍵はartifactに含まれず、実行ごとに署名が変わります。旧アプリのアンインストールやデータ削除で署名の相違を回避しないでください。
 
-PC 内で build する場合は次を実行します。Node24/JDK17/Gradle8.9/SDK35 を使います。bootstrap は既存のグローバル SDK を変更せず checkout 内に tooling を作ります。
+PC 内で build する場合は次を実行します。Node 24、JDK 17、Gradle 8.11.1、SDK 36、Build Tools 36.0.0 を使います。bootstrap は checkout 内にツールを用意し、既存のグローバル SDK を保ちます。
 
 ```powershell
 python apps/android/bootstrap.py

@@ -224,6 +224,7 @@ class MainActivity : ComponentActivity() {
         LazyColumn(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item { Text("Account", style = MaterialTheme.typography.headlineMedium) }
             item { Text(device?.displayName ?: if (syncMessage == RELINK_REQUIRED) RELINK_REQUIRED else "未連携・ゲスト") }
+            item { Text("共通ユーザーID（@ID）は作成後に変更できません。プロフィールで本人が変更できるのは表示名だけです。", style = MaterialTheme.typography.bodySmall) }
             if (device == null) {
                 item { Text(if (BuildConfig.ALLOW_LAN_HTTP) "PC で発行したトークンで LAN の Web にログインし、この端末の確認コードを承認してください。実 OAuth の確認は別に行います。" else "読む・検索する操作は連携なしで使えます。GoogleまたはGitHubでWebへログインし、この端末を明示的に承認してください。") }
                 item { OutlinedTextField(apiUrl, { apiUrl = it }, label = { Text(if (BuildConfig.ALLOW_LAN_HTTP) "wikimf API URL (LAN HTTP /api/v1)" else "wikimf API URL (HTTPS /api/v1)") }, singleLine = true, modifier = Modifier.fillMaxWidth()) }

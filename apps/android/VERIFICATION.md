@@ -1,4 +1,14 @@
-# Android verification — 2026-10-04 JST
+# Android verification
+
+## Android 16, Reader 0.1.7 — 2026-12-31 JST
+
+The local API 36 x86_64 emulator ran 23 transport, lifecycle, privacy, Reader UI, measurement, recording control and sync tests with no failures on the final run. The first scheduling run retried after the fixture API stopped before the client saw its final revocation. Restarting that API allowed the actual WorkManager job to observe the rejection. The full suite then passed without clearing app data.
+
+An in-place debug update from 0.1.6 (10) to 0.1.7 (11) preserved the custom QA endpoint, encrypted device credential, local and cloud consent choices, history and a pending payload digest. The local FastAPI and SQLite fixture accepted the event once and deduplicated its replay. Both Reader and Account prompted for a new link after revocation. A new approval for the same synthetic account issued a new device ID with cloud recording off. Both test devices were revoked. The test used a temporary adb reverse on port 18080 after the emulator's virtual network dropped a connection.
+
+All five variants passed 31 JVM tests each and lint without errors. Release had 25 warnings. Both LAN variants passed the APK signature and network checks. Release APK ZIP alignment and all native library load segments in the APK and unsigned AAB passed static 16 KB checks. This emulator used 4 KB pages. Physical 16 KB execution, upload signing, Play updates and production login remain unverified. See the [build and device checklist](README.md#play-build-and-verification).
+
+## Earlier verification — 2026-10-04 JST
 
 2026-10-11 update: [Issue #19–#27 verification](../../docs/releases/issue-fixes-19-27.md) records subsequent API35 fixture regressions. [Control-order follow-up](../../docs/releases/control-order-regressions.md) records the independently reproduced stale-response race, its repair and current checks/limits. Counts and source identities below remain historical. The signed `87ad275` APK does not contain those fixes; it must be rebuilt with the existing ST key before current-source physical acceptance.
 

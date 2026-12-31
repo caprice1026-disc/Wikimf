@@ -1,8 +1,8 @@
 # Local staging material only. DPAPI binds the password to this Windows user/machine.
 # Create once: powershell -File apps/android/release-signing.ps1 -Create
 # Build later: powershell -File apps/android/build.ps1 -StagingRelease
-# CI uses the four WIKIMF_SIGNING_* environment variables directly, with a PKCS12
-# keystore supplied from its secret store. Never commit the key or print passwords.
+# Play uses a separate PKCS12 upload key and WIKIMF_UPLOAD_CERT_SHA256.
+# Never commit the key or print passwords.
 param([switch]$Create)
 $ErrorActionPreference = 'Stop'
 if ($env:OS -ne 'Windows_NT') { throw 'Local staging password protection requires Windows. CI must supply signing environment variables.' }
