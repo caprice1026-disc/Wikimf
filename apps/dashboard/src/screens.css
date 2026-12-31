@@ -522,6 +522,8 @@ progress::-moz-progress-bar {
   text-underline-offset: 0.2em;
 }
 .privacy-feedback {
+  min-width: 0;
+  overflow-wrap: anywhere;
   display: grid;
   gap: 0.75rem;
   background: var(--subtle);
@@ -529,6 +531,23 @@ progress::-moz-progress-bar {
   margin-block: 0.5rem 1rem;
   border-radius: 14px;
   scroll-margin-block: 0.5rem;
+}
+.save-summary {
+  font-size: 0.9375rem;
+}
+.save-summary ul {
+  margin: 0.25rem 0;
+  padding-inline-start: 1.3em;
+}
+.save-summary p {
+  margin: 0.35rem 0 0;
+}
+.privacy-feedback .warning-note p {
+  margin-block: 0.35rem;
+}
+.privacy-feedback .warning-note button {
+  display: block;
+  margin-top: 0.5rem;
 }
 .privacy-feedback .success-notice {
   margin: 0;
@@ -542,6 +561,13 @@ progress::-moz-progress-bar {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 0.5rem;
+}
+.save-actions button {
+  scroll-margin-block: 2rem;
+}
+.confirmed-settings {
+  margin: 0;
+  font-weight: 600;
 }
 .unsaved {
   font-size: 0.875rem;
@@ -570,6 +596,11 @@ progress::-moz-progress-bar {
 }
 .management-row button {
   flex-shrink: 0;
+}
+.device-number {
+  display: inline-block;
+  max-width: 100%;
+  font-variant-numeric: tabular-nums;
 }
 .toggle-row {
   cursor: pointer;

@@ -104,6 +104,39 @@ function opened(harness, now = Date.now()) {
     document: { fingerprint: 'a'.repeat(64), extractor_version: 'prose-v1', observed_revision_id: null, text_chars: 200, chunk_chars: [200] } }).event('session.opened');
 }
 
+test('device number matches the Dashboard and Android and requires the final UUID separator', async t => {
+  const h = await worker(t);
+  const id = '30000000-0000-4000-8000-111111abcdef';
+  for (const input of [id, id.toUpperCase(), '111111abcdef']) {
+    h.data.credentials.device_id = input;
+    const state = await h.message({ type: 'status' });
+    assert.equal(state.device_number, input.includes('-') ? '111111-abcdef' : undefined);
+  }
+});
+
+for (const enabled of [true, false]) {
+  for (const sendQueued of [false, true]) {
+    test(`stopped recording with 8 rows, server=${enabled}, automatic=${sendQueued}`, async t => {
+      const h = await worker(t, { recording: false, sendQueued, enabled });
+      for (let i = 0; i < 8; i++) await h.queue.enqueue(h.auth, opened(h));
+      const state = await h.message({ type: 'status' });
+      const number = h.auth.device_id.slice(-12).match(/.{6}/g).join('-');
+      assert.equal(state.device_number, number);
+      assert.equal(JSON.stringify(state).includes(h.auth.device_id), false);
+      assert.equal((await h.message({ type: 'discard.preview' })).device_number, number);
+      assert.equal(state.queued, 8);
+      h.listeners.alarm({ name: 'wikimf-sync' });
+      await settle();
+      assert.equal((await h.queue.read()).rows.length, enabled && sendQueued ? 0 : 8);
+      await h.message({ type: 'sync', drain: true });
+      const after = await h.message({ type: 'status' });
+      assert.equal(after.queued, enabled ? 0 : 8);
+      if (!enabled) assert.equal(after.sync, 'server_paused');
+      assert.deepEqual(h.data.settings, { recording: false, sendQueued });
+    });
+  }
+}
+
 test('manual bulk sync drains its initial queue across batches and preserves preferences and foreign rows',async t=>{
   const h=await worker(t,{recording:false,sendQueued:false});
   const own=Array.from({length:251},()=>({owner:h.auth,created_at:Date.now(),event:opened(h)}));

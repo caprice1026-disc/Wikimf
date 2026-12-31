@@ -1,5 +1,33 @@
 # Android verification
 
+## Local Account UI regression on a disposable emulator
+
+CI runs the Android 36 transport, lifecycle, privacy, measurement, control and sync
+classes listed in `.github/workflows/ci.yml`. It omits `PendingRecordUiRegressionTest`.
+Run that class separately for pending records, cancellation, the history owner and
+the named switches. The fixture creates and discards synthetic records.
+
+1. Create a fresh API 36 AVD in a separate AVD home. Disable external networking
+   and keep loopback available. Use an unlocked foreground test session. From
+   `apps/android`, run `gradle -PwikimfIsolatedUiTest=true :app:assembleDebug :app:assembleDebugAndroidTest`.
+2. Set `SERIAL` to that emulator's exact serial. Check `adb -s "$SERIAL" emu avd name`
+   against the new AVD and check `adb -s "$SERIAL" shell pm list packages org.wikimf.reader`
+   returns no packages. Stop on any mismatch. Never reinstall over an existing app.
+3. Run the following commands on that AVD only. Require the JUnit success count,
+   then uninstall both packages, stop the AVD and delete just the disposable AVD
+   from its dedicated home. No screenshots or external services are required.
+
+```sh
+adb -s "$SERIAL" install app/build/outputs/apk/debug/app-debug.apk
+adb -s "$SERIAL" install app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb -s "$SERIAL" shell am instrument -w -e pending_record_ui true \
+  -e class org.wikimf.reader.PendingRecordUiRegressionTest \
+  org.wikimf.reader.uitest.test/androidx.test.runner.AndroidJUnitRunner
+adb -s "$SERIAL" uninstall org.wikimf.reader.uitest.test
+adb -s "$SERIAL" uninstall org.wikimf.reader.uitest
+adb -s "$SERIAL" emu kill
+```
+
 ## Android 16, Reader 0.1.7 — 2026-12-31 JST
 
 The local API 36 x86_64 emulator ran 23 transport, lifecycle, privacy, Reader UI, measurement, recording control and sync tests with no failures on the final run. The first scheduling run retried after the fixture API stopped before the client saw its final revocation. Restarting that API allowed the actual WorkManager job to observe the rejection. The full suite then passed without clearing app data.

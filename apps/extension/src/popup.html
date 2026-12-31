@@ -12,12 +12,15 @@
     <p id="status" role="status">確認中…</p>
     <p id="error" role="alert"></p>
     <section id="linkControls" hidden>
-      <p id="intro">確認ページが開きます。この拡張に戻って8文字のコードを確認し、Web で入力してください。</p>
+      <div id="intro">
+        <p>連携後に記録を許可すると、日英 Wikipedia の記事・読書時間・読んだ範囲を wikimf に送信します。</p>
+        <p>確認ページが開いたら拡張に戻り、表示された8文字のコードを確認ページで入力してください。</p>
+      </div>
       <div id="pairing" hidden>
         確認コード
         <strong id="code" tabindex="0"></strong>
         <span id="expires" class="note"></span>
-        <p>Web で入力・承認後、拡張を開き直すと自動で確認します。</p>
+        <p>Web で入力・承認後、拡張を開き直してください。</p>
       </div>
       <button id="pair" class="primary">アカウントと連携</button>
       <p id="pairResult" role="status"></p>
@@ -27,15 +30,19 @@
     <p id="counts" hidden></p>
     <p id="expiryNotice" class="note expiry-warning" role="status" hidden></p>
     <section id="linkedControls" hidden>
-      <p class="note">Web で<a id="recordingSettings" target="_blank" rel="noopener">「全端末からのクラウド記録」↗</a>をオンにして「設定を保存」。次にこの端末で記録を許可してください。</p>
-      <p class="note">記録を許可すると、日英 Wikipedia の記事・読書時間・読んだ範囲を保存し、wikimf に送信します。</p>
-      <label><input id="recording" type="checkbox">この端末の新しい記録と送信を許可</label>
-      <label><input id="sendQueued" type="checkbox">記録停止中も保存済みを自動送信</label>
-      <button id="sync" class="primary" title="自動送信OFFでも、この操作時の未送信をまとめて送ります">今すぐ同期</button>
+      <p class="note" id="webPermission">送信には Web で<a id="recordingSettings" target="_blank" rel="noopener">「全端末からのクラウド記録」↗</a>をオンにして「設定を保存」が必要です。</p>
+      <p id="sendHint" class="note"></p>
+      <button id="sync" aria-describedby="webPermission sendHint">今すぐ同期</button>
+      <div class="preferences">
+        <label id="recordingChoice"><input id="recording" type="checkbox" aria-describedby="scope">この端末の新しい記録と送信を許可</label>
+        <p id="scope" class="note">オンにすると、日英 Wikipedia の記事・読書時間・読んだ範囲を保存し、wikimf に送信します。</p>
+        <label><input id="sendQueued" type="checkbox">記録停止中も保存済みを自動送信</label>
+      </div>
       <p id="article" hidden></p>
       <a id="articleDetail" class="compact-link" target="_blank" rel="noopener" hidden>この記事の詳細・状態変更 ↗</a>
       <details id="dataOperations">
         <summary>破棄・連携解除</summary>
+        <p id="unlinkNumber"></p>
         <p class="note">必要な記録は解除前に同期してください。再連携しても未送信の記録は引き継げません。</p>
         <p class="note">ここで外すのはこのブラウザーの連携です。サーバー側の認証を無効にするには、Web の <a id="deviceSettings" target="_blank" rel="noopener">Account &amp; devices ↗</a> で「端末を解除」を選びます。Web や共通アカウントのログアウトは別の操作です。</p>
         <button id="logout">同期して連携解除</button>
@@ -45,7 +52,9 @@
     </section>
     <a id="dashboard" target="_blank" rel="noopener">Dashboard を開く ↗</a>
     <details id="accountInfo">
-      <summary>アカウントと表示名</summary>
+      <summary>連携情報・表示名</summary>
+      <p id="deviceNumber" hidden></p>
+      <a id="compareDevice" target="_blank" rel="noopener" hidden>Account &amp; devices で照合 ↗</a>
       <p id="identity" hidden></p>
       <p class="note">共通ユーザーID（@ID）は作成後に変更できません。プロフィールで本人が変更できるのは表示名だけです。</p>
     </details>
@@ -66,8 +75,9 @@
       <p class="note">失効・期限切れの端末の未送信を更新・移行する復旧機能は現在ありません。別の利用者・端末へ付け替えず、Dashboard で元の端末状態を確認してください。復旧できるか分かる前に破棄しないでください。</p>
     </details>
   </main>
-  <dialog id="discardDialog" aria-labelledby="discardTitle" aria-describedby="discardDetail">
+  <dialog id="discardDialog" aria-labelledby="discardTitle" aria-describedby="discardNumber discardDetail">
     <h2 id="discardTitle"></h2>
+    <p id="discardNumber"></p>
     <p id="discardDetail">このブラウザーの未送信記録は元に戻せません。同期済みのクラウド記録は残ります。</p>
     <form method="dialog">
       <button id="cancelDiscard" autofocus value="cancel">キャンセル</button>

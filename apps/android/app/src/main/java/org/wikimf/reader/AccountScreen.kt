@@ -111,7 +111,11 @@ private fun SyncSummary(
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp)) {
                     Text(note, style = MaterialTheme.typography.titleSmall)
-                    Text("消す場合は「クラウド読書記録に同意」をオフにし、下の破棄ボタンを選んでください。現在の未送信も対象です。",
+                    if (counts.current > 0) {
+                        Text("現在の未送信も破棄の対象です。必要な分は先に同期し、残り0件を確認してください。",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text("「クラウド読書記録に同意」をオフにすると、下に「全連携分の未送信記録を破棄」が表示されます。",
                         style = MaterialTheme.typography.bodySmall)
                 }
             }
@@ -138,7 +142,8 @@ internal fun AccountScreen(
     context: Context, settings: Settings, store: LocalStore, device: LinkedDevice?, scope: CoroutineScope,
     openBrowser: (String) -> Unit, changed: () -> Unit, logout: () -> Unit
 ) {
-    var localConsent by remember { mutableStateOf(settings.localConsent) }
+    val historyOwner = device?.userId ?: "guest"
+    var localConsent by remember(historyOwner) { mutableStateOf(settings.savesHistory(historyOwner)) }
     var cloudConsent by remember(device?.deviceId) { mutableStateOf(settings.cloudConsent) }
     var paused by remember { mutableStateOf(settings.paused) }
     var apiUrl by remember { mutableStateOf(settings.apiUrl) }
@@ -219,6 +224,7 @@ internal fun AccountScreen(
             item {
                 val identity = device?.displayName ?: if (savedStatus == RELINK_REQUIRED) RELINK_REQUIRED else "未連携・ゲスト"
                 Text(identity, style = MaterialTheme.typography.titleMedium)
+                if (device != null) Text("端末番号 ${device.number}", style = MaterialTheme.typography.bodySmall)
             }
             if (device == null) {
                 item {
@@ -257,13 +263,16 @@ internal fun AccountScreen(
             }
             item {
                 Preference("端末内の記事履歴を保存", localConsent) {
-                    localConsent = it
-                    settings.localConsent = it
+                    settings.setHistoryConsent(historyOwner, it)
+                    localConsent = settings.savesHistory(historyOwner)
                     changed()
                 }
             }
             item {
-                Text("最近見た記事と検索結果から開いた記事を保存します。入力語は保存しません。検索語は Wikipedia へ送られます。",
+                if (settings.needsHistoryChoice(historyOwner)) {
+                    Text("履歴の保存は利用者ごとに初期設定がオフになりました。以前の履歴は残ります。")
+                }
+                Text("オンにすると、記録の一時停止中も次に開く記事をこの端末に保存します。入力語は保存せず、検索時に Wikipedia へ送ります。",
                     style = MaterialTheme.typography.bodySmall)
             }
             item {
@@ -283,6 +292,11 @@ internal fun AccountScreen(
                 item {
                     Text("記事・読書時間・本文カバー率を非公開で同期します。$WEB_RECORDING_STEPS 同意がオフの間は未送信を保持し、再許可後に同期します。本文・入力語・Cookie・認証情報は計測イベントに含めません。",
                         style = MaterialTheme.typography.bodySmall)
+                    settings.dashboardOrigin?.let { base ->
+                        TextButton(onClick = { openBrowser(DashboardUrls.privacy(base)) }) {
+                            Text("Web で記録の設定を確認")
+                        }
+                    }
                 }
                 item {
                     Preference("この端末で記録を一時停止", paused) {
@@ -292,7 +306,7 @@ internal fun AccountScreen(
                     }
                 }
                 item {
-                    Text("一時停止は新しい記録だけを止めます。同意と Web の許可があれば未送信の同期は続きます。",
+                    Text("止まるのはクラウド用の新しい記録だけです。設定に応じて端末履歴の保存と未送信の同期は続きます。",
                         style = MaterialTheme.typography.bodySmall)
                 }
                 item {

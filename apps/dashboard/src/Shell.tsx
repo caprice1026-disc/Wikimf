@@ -8,7 +8,7 @@ import book from './book.svg';
 
 export function Brand({ to = '/app' }: { to?: string }) {
   return (
-    <Link className="wordmark" to={to}>
+    <Link className="wordmark" to={to} aria-label="wikimf">
       <img src={book} width="38" height="38" alt="" />
       wikimf
     </Link>
@@ -189,7 +189,7 @@ export function AppShell() {
       : '/app/library'
     : location.pathname;
   const currentTab = mobile.some(([to]) => to === current) ? current : '/app/settings';
-  const status = privacy.loading ? '確認中' : recording ? '記録受付中' : '記録停止中';
+  const status = privacy.loading ? '確認中' : recording === undefined ? '設定未確認' : recording ? '記録受付中' : '記録停止中';
 
   return (
     <div className="app-shell">
@@ -206,7 +206,7 @@ export function AppShell() {
             title={status}
             to="/app/settings/privacy#recording"
           >
-            <Icon name={privacy.loading ? 'clock' : recording ? 'cloudDone' : 'cloudOff'} />
+            <Icon name={privacy.loading || recording === undefined ? 'clock' : recording ? 'cloudDone' : 'cloudOff'} />
             <span>{status}</span>
           </Link>
           <ThemeButton />

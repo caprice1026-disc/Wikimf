@@ -75,6 +75,7 @@ let activities = [
   },
 ];
 let pendingPrivacyPatch;
+let privacyFailure, failReadback = false, fixtureUser = 'fixture-user';
 let pendingStats;
 let reauthTarget;
 let privacy = {
@@ -153,7 +154,10 @@ await page.route('**/api/v1/**', async (route) => {
     });
     assert.equal(request.headers()['x-csrf-token'], csrf, 'management mutation carries CSRF');
   }
-  if (path.startsWith('/profiles/'))
+  if (path === '/profiles/fixture-user' && !privacy.profile_public) {
+    status = 404;
+    body = { error: { code: 'profile_not_found' } };
+  } else if (path.startsWith('/profiles/'))
     body = {
       user_id: 'public-fixture',
       display_name: 'Public fixture',
@@ -203,7 +207,7 @@ await page.route('**/api/v1/**', async (route) => {
       body = { deleted: true };
     } else
       body = {
-        user_id: 'fixture-user',
+        user_id: fixtureUser,
         display_name: displayName,
         csrf_token: csrf,
         recent_auth_until: requireRecentAuth ? null : new Date(Date.now() + 600000).toISOString(),
@@ -219,8 +223,18 @@ await page.route('**/api/v1/**', async (route) => {
         'PATCH omits unset consent instead of sending null'
       );
       assert.equal(Object.hasOwn(request.postDataJSON(), 'display_name'), false);
-      privacy = { ...privacy, ...request.postDataJSON() };
+      const { visibility_limit: limit, ...changes } = request.postDataJSON();
+      const next = { ...privacy, ...changes };
+      if (limit && next.profile_public && ['profile_public', 'publish_total_time', 'publish_achievements']
+        .some((key) => next[key] && !(privacy.profile_public && privacy[key]) && !(limit.profile_public && limit[key]))) {
+        return route.fulfill({ status: 409, json: { error: { code: 'visibility_conflict' } } });
+      }
+      if (privacyFailure === 'before') return route.fulfill({ status: 503 });
+      privacy = next;
+      if (privacyFailure === 'after') return route.fulfill({ status: 503 });
+      if (privacyFailure === 'disconnect') return route.abort();
     }
+    if (method === 'GET' && failReadback) return route.abort();
     body = privacy;
     // The write is committed, but the client hasn't received its response yet.
     if (method === 'PATCH' && pendingPrivacyPatch) await pendingPrivacyPatch.promise;
@@ -353,7 +367,13 @@ await page.route('**/api/v1/**', async (route) => {
   await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 });
 
-function capture(name, fullPage = true) {
+async function capture(name, fullPage = true) {
+  await page.evaluate(async () => {
+    await new Promise(requestAnimationFrame);
+    await Promise.allSettled(document.getAnimations()
+      .filter((animation) => animation.effect?.getTiming().iterations !== Infinity)
+      .map((animation) => animation.finished));
+  });
   const path = fileURLToPath(new URL(`../output/redesign-${name}-fixture.png`, import.meta.url));
   return page.screenshot({ path, fullPage });
 }
@@ -673,9 +693,32 @@ async function checkFirstUseAndSearch() {
       await page.getByRole('link', { name: /端末の設定を見る/ }).click();
       await page.locator('#devices:focus').waitFor();
     }
+    for (const [width, size] of [[320, 16], [320, 32], [375, 32]]) {
+      privacy = { ...before, profile_public: false, collection_enabled: false, consent_version: null };
+      await page.setViewportSize({ width, height: 640 });
+      await page.goto(`${base}/app/settings/privacy`);
+      await toggle.waitFor();
+      await page.evaluate((px) => { document.documentElement.style.fontSize = px + 'px'; }, size);
+      const publish = page.getByRole('switch', { name: /公開プロフィール/ });
+      await publish.press('Space');
+      await visibleBetweenBars(publish);
+      if (size === 16) await capture('mobile-publish-switch', false);
+      await toggle.press('Space');
+      await visibleBetweenBars(toggle);
+      await page.keyboard.press('Tab');
+      const policy = page.locator('.save-summary a:focus');
+      await visibleBetweenBars(policy);
+      await page.keyboard.press('Tab');
+      await visibleBetweenBars(page.locator('.privacy-form button[type="submit"]:focus'));
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+    privacy = { ...before, collection_enabled: true };
     await page.setViewportSize({ width: 320, height: 640 });
     await page.goto(`${base}/app/settings/privacy#recording`);
+    // The hash alone keeps the previous multi-switch draft in this document.
+    await page.reload();
     await toggle.waitFor();
+    assert.ok(await toggle.isChecked());
     await page.evaluate(() => { document.documentElement.style.fontSize = '32px'; });
     const count = mutations.length;
     await toggle.press('Space');
@@ -694,7 +737,8 @@ async function checkFirstUseAndSearch() {
     const options = page.getByRole('button', { name: /絞り込み・並び順/ });
     assert.equal(await options.getAttribute('aria-expanded'), 'false');
     await options.click();
-    await page.getByRole('combobox', { name: '言語' }).waitFor();
+    await page.getByRole('combobox', { name: '言語' }).selectOption('jawiki');
+    await page.waitForURL(/wiki=jawiki/);
     await page.getByRole('searchbox').fill('固定記事');
     await page.getByRole('button', { name: '検索', exact: true }).click();
     const result = page.locator('.library-results:focus');
@@ -703,6 +747,16 @@ async function checkFirstUseAndSearch() {
     const link = page.getByRole('link', { name: '固定記事', exact: true });
     await visibleBetweenBars(link);
     await checkArticleTarget(link);
+    for (const back of ['link', 'history']) {
+      await link.press('Enter');
+      const returnLink = page.locator('a.back-link');
+      await returnLink.waitFor();
+      if (back === 'link') await returnLink.click();
+      else await page.goBack();
+      await page.locator('a.article-title:focus').waitFor();
+      await visibleBetweenBars(link);
+      assert.ok(page.url().includes('wiki=jawiki'));
+    }
     await link.press('Enter');
     const settings = page.getByRole('link', { name: 'アカウントの記録設定' });
     await settings.waitFor();
@@ -829,7 +883,9 @@ async function checkPrivacyAndAccount() {
   assert.equal(privacy.consent_version, null);
   assert.deepEqual(
     mutations.at(-1).body,
-    { publish_total_time: true },
+    { publish_total_time: true, visibility_limit: {
+      profile_public: false, publish_total_time: true, publish_achievements: false,
+    } },
     'do not overwrite other settings'
   );
   await page.getByRole('switch', { name: /全端末からのクラウド記録/ }).check();
@@ -886,13 +942,17 @@ async function checkIdenticalDevices() {
     const list = page.locator('#devices');
     const rows = list.locator('.management-row');
     await list.getByText('期限切れ', { exact: true }).waitFor();
+    await list.evaluate((section) => section.scrollIntoView({ block: 'start' }));
+    await capture('mobile-devices', false);
+    await rows.first().evaluate((row) => row.scrollIntoView({ block: 'start' }));
+    await capture('mobile-device-numbers', false);
     assert.equal(await list.getByText('読書記録の送信なし', { exact: true }).count(), 2);
     const dialog = page.getByRole('dialog');
     await list.getByRole('button', { name: /端末を解除.*期限切れ/ }).click();
     await dialog.getByText(/期限切れのため、未送信記録を同期できません/).waitFor();
     await dialog.getByRole('button', { name: 'キャンセル' }).click();
     assert.equal(mutations.length, start);
-    for (const [index, number] of ['abcdef-1', 'abcdef-2'].entries()) {
+    for (const [index, number] of ['111111-abcdef', '222222-abcdef'].entries()) {
       const row = rows.nth(index);
       const details = await row.getByText(/連携 · 端末番号/).innerText();
       assert.ok(details.includes(number));
@@ -900,6 +960,7 @@ async function checkIdenticalDevices() {
       const action = row.getByRole('button', { name: new RegExp('端末を解除.*Chrome.*' + number) });
       await action.click();
       await dialog.getByText(details, { exact: true }).waitFor();
+      await dialog.getByText(/端末番号が一致/).waitFor();
       await dialog.getByText(/必要な記録は解除前に同期/).waitFor();
       assert.equal(await dialog.getAttribute('aria-describedby'), 'confirm-copy');
       if (!index) {
@@ -909,7 +970,7 @@ async function checkIdenticalDevices() {
         assert.equal(mutations.length, start);
       } else {
         await dialog.getByRole('button', { name: '解除する', exact: true }).click();
-        await row.getByRole('button', { name: /解除済み.*abcdef-2/ }).waitFor();
+        await row.getByRole('button', { name: /解除済み.*222222-abcdef/ }).waitFor();
       }
     }
     assert.deepEqual(mutations.slice(start).map(({ path, method }) => [path, method]), [
@@ -918,9 +979,203 @@ async function checkIdenticalDevices() {
     assert.deepEqual(devices.map((item) => item.revoked), [false, true, false]);
     assert.equal(await rows.first().getByRole('button').isEnabled(), true);
     assert.equal(await rows.nth(1).getByRole('button').isDisabled(), true);
+    devices.push({ ...chrome, device_id: '40000000-0000-4000-8000-111111abcdef' });
+    devices.push({ ...chrome, device_id: 'incomplete' });
+    await page.reload();
+    await rows.first().getByText(/端末番号で区別できない/).waitFor();
+    for (const index of [0, 3, 4]) {
+      const row = rows.nth(index);
+      assert.ok(await row.getByRole('button').isDisabled());
+      assert.equal(await row.getByRole('link').getAttribute('href'), '/privacy#contact');
+    }
   } finally {
     devices = before;
     await page.setViewportSize({ width: 1440, height: 1000 });
+  }
+}
+
+async function checkInterruptedPrivacy() {
+  const before = privacy;
+  const publish = page.getByRole('switch', { name: /公開プロフィール/ });
+  const record = page.getByRole('switch', { name: /全端末からのクラウド記録/ });
+  const submit = page.locator('.privacy-form button[type="submit"]');
+  const tabs = page.getByRole('navigation', { name: '設定の切り替え' });
+  const verify = page.getByRole('button', { name: '現在の設定を確認' });
+  const summary = page.locator('.save-summary');
+  const readProfile = () => page.evaluate(async () => (await fetch('/api/v1/profiles/fixture-user')).status);
+  try {
+    for (const stage of ['after', 'before', 'disconnect']) {
+      privacy = { ...before, profile_public: false, collection_enabled: false, publish_total_time: true, publish_achievements: false };
+      await page.setViewportSize({ width: 320, height: 640 });
+      await page.goto(`${base}/app/settings/privacy`);
+      await publish.press('Space');
+      await record.press('Space');
+      await record.press('Space');
+      assert.equal(await summary.locator('li').count(), 1);
+      assert.match(await summary.innerText(), /公開プロフィール.*オン/);
+      assert.match(await summary.innerText(), /誰でも.*総読書時間/);
+      assert.equal(await submit.innerText(), '公開して保存');
+      await capture('mobile-privacy-review', false);
+      privacyFailure = stage;
+      await submit.click();
+      await verify.waitFor();
+      privacyFailure = undefined;
+      assert.equal(await readProfile(), stage === 'before' ? 404 : 200);
+      assert.deepEqual(mutations.at(-1).body, {
+        profile_public: true,
+        visibility_limit: { profile_public: true, publish_total_time: true, publish_achievements: false },
+      });
+      const attempts = mutations.length;
+      assert.equal(await page.getByText('未保存の変更があります').count(), 0);
+      assert.equal(await page.locator('.privacy-form .error-notice').count(), 0);
+      assert.ok(await record.isDisabled(), 'do not mix unrelated changes into a retry');
+      await publish.uncheck();
+      await tabs.getByRole('link', { name: 'Account' }).click();
+      await tabs.getByRole('link', { name: 'Privacy & data' }).click();
+      await verify.waitFor();
+      assert.equal(await publish.isChecked(), false);
+      assert.equal(await submit.innerText(), '非公開にして保存');
+      assert.equal(mutations.length, attempts);
+      assert.ok(await submit.isEnabled());
+      assert.match(await summary.innerText(), /公開プロフィール.*オフ/);
+      privacy.timezone = 'UTC';
+      failReadback = stage === 'disconnect';
+      if (stage === 'before') await verify.press('Enter');
+      else await verify.click();
+      if (failReadback) {
+        await page.getByText(/設定を読み込めません/).waitFor();
+        assert.ok(await verify.isVisible());
+        await submit.click();
+        await page.getByText('プライバシー設定を保存しました。').waitFor();
+        assert.deepEqual(mutations.at(-1).body, { profile_public: false });
+      } else {
+        await page.getByText(/現在の設定を取得しました/).waitFor();
+        assert.equal(requests.filter((item) => item.path === '/me/privacy').at(-1).query, '?confirm=true');
+        assert.equal(mutations.length, attempts);
+        if (stage === 'after') {
+          assert.match(await page.locator('.confirmed-settings').innerText(), /確認時点は誰でも.*総読書時間/);
+          assert.match(await summary.innerText(), /保存後のプロフィールは非公開/);
+          await submit.press('Enter');
+          await page.getByText('プライバシー設定を保存しました。').waitFor();
+          assert.deepEqual(mutations.at(-1).body, { profile_public: false });
+        } else {
+          await page.getByText(/保存は不要です/).waitFor();
+        }
+      }
+      failReadback = false;
+      assert.equal(privacy.timezone, 'UTC');
+      assert.equal(await submit.count(), 0);
+      assert.equal(await readProfile(), 404);
+    }
+    // A privacy reduction is independent of an unresolved opt-in.
+    privacyFailure = 'before';
+    await publish.check();
+    await record.check();
+    await submit.click();
+    await verify.waitFor();
+    privacyFailure = undefined;
+    await publish.uncheck();
+    await page.getByRole('button', { name: '非公開への変更だけ保存' }).click();
+    await page.getByText('プロフィールを非公開にしました。').waitFor();
+    assert.deepEqual(mutations.at(-1).body, { profile_public: false });
+    assert.equal(privacy.collection_enabled, false);
+    assert.equal(await record.isChecked(), true);
+    await record.uncheck();
+    assert.equal(await submit.count(), 0);
+    // An uncommitted request can also be cancelled after checking the server.
+    privacyFailure = 'before';
+    await publish.check();
+    await submit.click();
+    await verify.waitFor();
+    privacyFailure = undefined;
+    await verify.click();
+    await page.getByText(/現在の設定を取得しました/).waitFor();
+    await publish.uncheck();
+    await page.getByText(/保存は不要です/).waitFor();
+    assert.equal(await submit.count(), 0);
+    // A fresh GET can also confirm a successful write without sending it again.
+    privacyFailure = 'after';
+    await publish.check();
+    await submit.click();
+    await verify.waitFor();
+    privacyFailure = undefined;
+    const sent = mutations.length;
+    privacy.publish_total_time = false;
+    privacy.publish_achievements = true;
+    await verify.click();
+    await page.getByText(/現在の設定を取得しました/).waitFor();
+    const confirmed = await page.locator('.confirmed-settings').innerText();
+    assert.match(confirmed, /確認時点は誰でも.*獲得した称号/);
+    assert.doesNotMatch(confirmed, /総読書時間/);
+    assert.equal(await submit.count(), 0);
+    assert.equal(mutations.length, sent);
+    assert.ok(await publish.isChecked());
+
+    privacyFailure = 'before';
+    await publish.uncheck();
+    await submit.click();
+    await verify.waitFor();
+    privacyFailure = undefined;
+    fixtureUser = 'different-reader';
+    const attempts = mutations.length;
+    await submit.click();
+    await page.waitForFunction(() => !document.querySelector('.privacy-form .save-actions')
+      && document.querySelector('.privacy-form input[role=switch]'));
+    assert.equal(mutations.length, attempts, 'never retry for a different user');
+  } finally {
+    fixtureUser = 'fixture-user';
+    privacy = before;
+    privacyFailure = undefined;
+    failReadback = false;
+    await page.setViewportSize({ width: 1280, height: 900 });
+  }
+}
+
+async function checkConcurrentVisibility() {
+  const before = privacy;
+  const publish = page.getByRole('switch', { name: /公開プロフィール/ });
+  const titles = page.getByRole('switch', { name: /称号を公開/ });
+  const submit = page.locator('.privacy-form button[type="submit"]');
+  const summary = page.locator('.save-summary');
+  const verify = page.getByRole('button', { name: '現在の設定を確認' });
+  try {
+    for (const parent of [true, false]) {
+      privacy = { ...before, profile_public: false, publish_total_time: true, publish_achievements: false };
+      await page.goto(`${base}/app/settings/privacy`);
+      await (parent ? publish : titles).check();
+      if (parent) assert.doesNotMatch(await summary.innerText(), /称号/);
+      else assert.match(await summary.innerText(), /総読書時間、称号と達成条件も非公開/);
+      const start = mutations.length;
+      const other = parent ? 'publish_achievements' : 'profile_public';
+      const field = parent ? 'profile_public' : 'publish_achievements';
+      privacy[other] = true;
+      await submit.click();
+      await page.getByText(/別の画面で公開設定が変わった/).waitFor();
+      assert.equal(privacy[field], false);
+      assert.equal(await submit.count(), 0);
+      assert.equal(await page.getByText(/保存結果が不明/).count(), 0);
+      await verify.click();
+      await page.getByText(/現在の設定を取得しました/).waitFor();
+      assert.equal(mutations.length, start + 1);
+      assert.match(await summary.innerText(), /誰でも.*総読書時間.*称号と達成条件/);
+      assert.equal(await submit.innerText(), '公開して保存');
+      await submit.click();
+      await page.getByText('プライバシー設定を保存しました。').waitFor();
+      assert.deepEqual(mutations.at(-1).body, {
+        [field]: true,
+        visibility_limit: { profile_public: true, publish_total_time: true, publish_achievements: true },
+      });
+      assert.equal(privacy.profile_public && privacy.publish_achievements, true);
+    }
+    await titles.uncheck();
+    privacy.profile_public = false;
+    await submit.click();
+    await page.getByText('プライバシー設定を保存しました。').waitFor();
+    assert.deepEqual(mutations.at(-1).body, { publish_achievements: false });
+    assert.equal(privacy.profile_public, false);
+    assert.match(await page.locator('.confirmed-settings').innerText(), /確認時点のプロフィールは非公開/);
+  } finally {
+    privacy = before;
   }
 }
 
@@ -929,7 +1184,7 @@ async function checkReauthenticationAndPairing() {
   requireRecentAuth = true;
   await page.goto(`${base}/app/settings/privacy`);
   await page.getByRole('switch', { name: /公開プロフィール/ }).check();
-  await page.getByRole('button', { name: '設定を保存', exact: true }).click();
+  await page.getByRole('button', { name: '公開して保存', exact: true }).click();
   await page.getByRole('link', { name: '本人確認へ進む →' }).waitFor();
   assert.equal(privacy.profile_public, false);
   await page.getByRole('link', { name: '本人確認へ進む →' }).click();
@@ -955,7 +1210,7 @@ async function checkReauthenticationAndPairing() {
   await page.getByRole('button', { name: '本人確認を始める', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: '本人確認に進む' }).click();
   await page
-    .getByText('✓ 本人確認が完了しました。操作をもう一度実行してください。', { exact: true })
+    .getByText('✓ 本人確認が完了しました。設定や履歴は変更していません。', { exact: true })
     .waitFor();
   assert.equal(
     privacy.profile_public,
@@ -963,7 +1218,7 @@ async function checkReauthenticationAndPairing() {
     'successful reauth does not automatically repeat settings change'
   );
   await page.getByRole('switch', { name: /公開プロフィール/ }).check();
-  await page.getByRole('button', { name: '設定を保存', exact: true }).click();
+  await page.getByRole('button', { name: '公開して保存', exact: true }).click();
   await page.getByText('✓ プライバシー設定を保存しました。', { exact: true }).waitFor();
   assert.equal(privacy.profile_public, true);
   assert.equal(mutations.at(-1).csrf, 'synthetic-csrf-rotated');
@@ -972,7 +1227,7 @@ async function checkReauthenticationAndPairing() {
   await page.getByRole('button', { name: '本人確認を始める', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: '本人確認に進む' }).click();
   await page
-    .getByText('✓ 本人確認が完了しました。操作をもう一度実行してください。', { exact: true })
+    .getByText('✓ 本人確認が完了しました。設定や履歴は変更していません。', { exact: true })
     .waitFor();
   assert.equal(mutations.at(-1).path, '/auth/oidc/reauthenticate');
   assert.equal(new URL(page.url()).pathname, '/app/settings/account');
@@ -1219,6 +1474,8 @@ try {
   await checkAchievementsAndRoutes();
   await checkLibraryAndArticleState();
   await checkPrivacyAndAccount();
+  await checkInterruptedPrivacy();
+  await checkConcurrentVisibility();
   await checkReauthenticationAndPairing();
   await checkDatesAndPeriods();
   await checkPublicProfileAndRetry();
@@ -1245,6 +1502,15 @@ try {
     'draft-search-filters',
     'invalid-date-recovery',
     'privacy-changes-only',
+    'privacy-ambiguous-write-and-failed-readback',
+    'privacy-navigation-retains-last-choice',
+    'privacy-active-control-and-tab-stay-in-view',
+    'privacy-concurrent-parent-and-child-review',
+    'privacy-never-restores-stale-public-status',
+    'privacy-reconcile-scope-and-block-cross-account-retry',
+    'privacy-reverted-field-keeps-remaining-draft',
+    'device-number-collision-prevents-revocation',
+    'filtered-library-both-back-paths-visible',
     'privacy-saves-lock-inputs-and-clear-status',
     'shared-display-name-refreshed-on-login',
     'confirmation-notices-are-isolated',

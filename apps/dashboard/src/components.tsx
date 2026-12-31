@@ -563,9 +563,11 @@ export function ConfirmDialog({
 export function TimezoneSelect({
   value,
   onChange,
+  disabled,
 }: {
   value: string;
   onChange: (value: string) => void;
+  disabled?: boolean;
 }) {
   const browser = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const zones = [
@@ -583,7 +585,7 @@ export function TimezoneSelect({
   return (
     <label className="field compact">
       タイムゾーン
-      <select value={value} onChange={(event) => onChange(event.target.value)}>
+      <select value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)}>
         {zones.map((zone) => (
           <option key={zone}>{zone}</option>
         ))}

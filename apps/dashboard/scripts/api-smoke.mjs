@@ -124,9 +124,12 @@ try {
   const settings = page.getByRole('link', { name: '共通アカウントの設定を開く' });
   assert.equal(await settings.getAttribute('href'), 'https://auth.yurufuwasystem.dev/realms/yurufuwa/account/');
   const ownDevice = page.locator('.management-row').filter({ hasText: deviceLabel });
-  await ownDevice.getByRole('button', { name: '端末を解除', exact: true }).click();
+  const number = exchange.device_id.toLowerCase().match(/-([a-f0-9]{6})([a-f0-9]{6})$/)?.slice(1).join('-');
+  assert.ok(number, 'exchange should identify the device to revoke');
+  await ownDevice.getByRole('button', { name: new RegExp('^端末を解除.*' + number) }).click();
+  await page.getByRole('dialog').getByText(new RegExp('端末番号 ' + number)).waitFor();
   await page.getByRole('dialog').getByRole('button', { name: '解除する', exact: true }).click();
-  await ownDevice.getByRole('button', { name: '解除済み', exact: true }).waitFor();
+  await ownDevice.getByRole('button', { name: new RegExp('^解除済み.*' + number) }).waitFor();
   const rejected = await fetch(`${fixture.api_origin}/api/v1/me`, { headers: { Authorization: `Bearer ${exchange.token}` } });
   assert.equal(rejected.status, 401, 'revoked own device is rejected by actual API');
 

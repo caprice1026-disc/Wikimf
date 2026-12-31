@@ -101,6 +101,19 @@ class ReaderLifecycleRegressionTest {
                     error("Native session.opened was not persisted")
                 }
                 var current = awaitSession()
+                // An unchanged document resumes in the same native session.
+                instrumentation.runOnMainSync {
+                    settings.paused = true
+                    controller!!.activeChanged()
+                    assertEquals("記録一時停止中", controller!!.status)
+                }
+                assertEquals(current, session())
+                instrumentation.runOnMainSync {
+                    settings.paused = false
+                    controller!!.activeChanged()
+                    assertEquals("", controller!!.status)
+                }
+                assertEquals(current, session())
                 assertEquals("Control notifications must wait for article resolution before opening a session", articleId, awaitOpened(current).getString("article_id"))
                 assertTrue("index.php current article must be remembered", store.history(device.userId, "viewed", "enwiki").isNotEmpty())
                 for (mode in listOf("account", "search", "pause", "background")) {

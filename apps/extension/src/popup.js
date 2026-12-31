@@ -1,18 +1,19 @@
 const $ = id => document.getElementById(id);
 const messages = {
   idle: '未送信なし',
-  synced: '送信処理完了',
+  synced: '未送信 0 件 · 前回送信完了',
   offline: '通信待ち（接続・サーバー応答を確認）',
   reauth_required: '端末認証を確認してください',
   device_revoked: '端末の認証・権限を確認してください',
   owner_mismatch: '連携先を確認できません',
-  server_paused: 'サーバー受付OFF',
+  server_paused: '前回の同期時は Web で記録が停止中でした。未送信は保持します',
   queue_full: '容量上限で新しい記録を停止',
   queue_expired: '保存期限超過で新しい記録を停止',
   schema_mismatch: '互換性のない記録の診断があります',
 };
 const errors = {
   ...messages,
+  server_paused: '設定変更時に Web の記録が停止していました。Web で許可してからもう一度お試しください。',
   link_required: '先にアカウントを連携してください',
   already_linked: 'この端末は連携済みです',
   pairing_unavailable: '連携サーバーへ接続できません。接続を確認して再試行してください',
@@ -126,8 +127,22 @@ function renderArticle(state) {
   if (valid) $('articleDetail').href = new URL('/app/articles/' + id, state.dashboard_url).href;
 }
 
+function sendHint(state) {
+  if (state.sync === 'server_paused')
+    return 'Web の許可を確認し、オンにして保存したら「今すぐ同期」で再確認してください。';
+  if (state.queued && !state.recording)
+    return 'Web の許可があれば、新しい記録はオフのまま、保存済みの分だけ送れます。';
+  if (!state.recording)
+    return '新しく記録するには、下の「この端末の新しい記録と送信を許可」にチェックします。';
+  return '「今すぐ同期」は保存済みの記録をまとめて送ります。';
+}
+
 function renderControls(state, working) {
   $('linkedControls').hidden = !state.linked;
+  $('sendHint').textContent = sendHint(state);
+  $('sync').classList.toggle('primary', state.queued > 0);
+  $('recordingChoice').classList.toggle('recommended',
+    !state.queued && !state.recording && state.sync === 'idle');
   $('recording').checked = pendingSettings?.enabled ?? state.recording;
   $('sendQueued').checked = pendingSettings?.sendQueued ?? state.sendQueued;
   // Keep pause available during a bulk sync.
@@ -143,10 +158,16 @@ function render(state) {
   const status = statusText(state, working);
   if ($('status').textContent !== status) $('status').textContent = status;
   $('identity').hidden = !state.linked || !state.display_name;
+  $('deviceNumber').hidden = !state.linked;
+  const number = state.linked ? '端末番号 ' + (state.device_number || '不明') : '';
+  $('deviceNumber').textContent = number;
+  $('unlinkNumber').textContent = number;
   $('identity').textContent = state.display_name ? '連携時の表示名　' + state.display_name : '';
   $('dashboard').href = new URL('/app', state.dashboard_url).href;
   $('recordingSettings').href = new URL('/app/settings/privacy#recording', state.dashboard_url).href;
   $('deviceSettings').href = new URL('/app/settings/account#devices', state.dashboard_url).href;
+  $('compareDevice').hidden = !state.linked;
+  $('compareDevice').href = $('deviceSettings').href;
   renderDiagnostics(state);
   renderExpiry(state);
   renderPairing(state, working);
@@ -212,6 +233,7 @@ async function destructive(logout) {
   ++revision;
   try {
     const preview = await send({ type: 'discard.preview' });
+    $('discardNumber').textContent = '端末番号 ' + (preview.device_number || '不明');
     const verb = logout ? '破棄して連携解除' : '破棄';
     $('discardTitle').textContent = `未送信 ${preview.queued} 件を${verb}しますか？`;
     $('confirmDiscard').textContent = logout ? verb : '破棄する';

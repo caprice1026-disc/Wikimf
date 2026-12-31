@@ -76,7 +76,10 @@ class NativeSearchUiRegressionTest {
             }
             fun inputNode(value: AccessibilityNodeInfo) = value.isEditable || value.className == "android.widget.EditText" || value.actionList.any { it.id == AccessibilityNodeInfo.ACTION_SET_TEXT }
             // A query and its exact-title result have the same text. The input is never a candidate.
-            fun text(label: String) = node { !inputNode(it) && it.text?.toString()?.lineSequence()?.any { line -> line == label } == true }
+            fun text(label: String) = node {
+                !inputNode(it) && (it.text?.toString()?.lineSequence()?.any { line -> line == label } == true ||
+                    it.contentDescription?.toString() == label)
+            }
             fun editor() = node { it.isEditable || it.className == "android.widget.EditText" }
             fun buttonEnabled(label: String): Boolean? {
                 var candidate = text(label)
@@ -158,10 +161,18 @@ class NativeSearchUiRegressionTest {
                 instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
             }
             fun showHistory() {
-                await("Cleared input must show recent viewed history") { editor() != null && text("最近見た記事") != null }
+                await("Search did not open") { editor() != null }
+                val viewed = history("viewed", settings.language).isNotEmpty()
+                val searched = history("searched", settings.language).isNotEmpty()
+                if (!viewed && !searched) {
+                    await("Empty history needs guidance") { text("記事を開くと、この言語の履歴がここに表示されます。") != null }
+                    return
+                }
+                if (viewed) await("Viewed history missing") { text("最近見た記事") != null }
+                if (!searched) return
                 // The second section may be below existing rows in the real LazyColumn.
                 repeat(12) {
-                    if (text("最近検索した記事") != null) return
+                    if (text("検索結果から開いた記事") != null) return
                     val width = screen.window.decorView.width.toFloat()
                     val height = screen.window.decorView.height.toFloat()
                     val start = SystemClock.uptimeMillis()
@@ -174,11 +185,11 @@ class NativeSearchUiRegressionTest {
                     motion(MotionEvent.ACTION_UP, height * 0.34f)
                     instrumentation.waitForIdleSync()
                 }
-                fail("Empty input must show both recent-history sections")
+                fail("Opened search results missing from history")
             }
 
             await("Reader search button was not available") { text("検索") != null }
-            await("Fresh Reader must disable both history buttons") { buttonEnabled("← 戻る") == false && buttonEnabled("進む →") == false }
+            await("Fresh Reader must disable both history buttons") { buttonEnabled("戻る") == false && buttonEnabled("進む") == false }
             click("検索")
             showHistory()
             assertEquals(existingSearched, keys("searched"))
@@ -186,7 +197,7 @@ class NativeSearchUiRegressionTest {
             await("OS back must close Search without finishing the Reader") { text("検索") != null && editor() == null }
             assertFalse(screen.isFinishing)
 
-            for ((wiki, language, title) in listOf(Triple("jawiki", "日本語", "地球"), Triple("enwiki", "English", "Earth"))) {
+            for ((wiki, language, title) in listOf(Triple("jawiki", "日本語", "地球"), Triple("enwiki", "英語", "Earth"))) {
                 val beforeCandidates = keys("searched")
                 click("検索")
                 click(language)
@@ -201,17 +212,17 @@ class NativeSearchUiRegressionTest {
 
             val beforeReselection = keys("searched")
             click("検索")
-            click("English")
+            click("英語")
             setQuery("Earth")
             await("English candidate must be available for reselection", 45_000) { text("Earth") != null }
-            click("×")
+            click("検索語を消去")
             showHistory()
             assertEquals("Clearing the query must not alter searched history", beforeReselection, keys("searched"))
             back()
             await("OS back from empty Search must retain the current article") { text("検索") != null && isArticle(readerUrl(), "enwiki", "Earth") }
 
             click("検索")
-            click("English")
+            click("英語")
             setQuery("Earth")
             await("Reselection candidate must be available", 45_000) { text("Earth") != null && text("タイトル候補") != null }
             click("Earth")
@@ -221,7 +232,7 @@ class NativeSearchUiRegressionTest {
             assertTrue(keys("viewed").containsAll(existingViewed))
 
             click("検索")
-            click("English")
+            click("英語")
             setQuery("wikimfqa" + java.util.UUID.randomUUID().toString().replace("-", ""))
             Thread.sleep(1_000) // Allow the debounce to start before inspecting the finished empty response.
             await("An unmatched live search must show the empty-result state", 30_000) {
