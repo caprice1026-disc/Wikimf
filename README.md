@@ -38,7 +38,7 @@ Issue #19〜#27の通常経路を修正しました。同期と統計の読み�
 
 公開予定の `wikimf.yurufuwasystem.dev` では [本番用の構成と事前検査](docs/releases/production.md) を使います。ホストの Nginx が Dashboard を配信し、`/api/` を Docker 内の FastAPI に転送します。DB はコンテナ間だけで接続します。開発用の `compose.yaml` とテストログインを含む `compose.lan.yaml` は公開に使わないでください。
 
-Web 版の配布は、リポジトリ所有者が `main` の先頭に `web-v0.1.0` 形式の新しいタグを付け、GitHub に push した時点で承認されます。CI が成功すると、GitHub Actions が検査した API イメージを非公開の GHCR に登録し、Dashboard と配備設定を GitHub Release に添付します。[サーバー側の自動更新](deploy/README.md) が有効な環境では、そのタグが更新の承認にもなります。DNS の公開、証明書、共通アカウントの設定は別に行います。
+Web 版の配布は、リポジトリ所有者が `main` の先頭に `web-v0.1.1` 形式の新しいタグを付け、GitHub に push した時点で承認されます。CI が成功すると、GitHub Actions が検査した API イメージを GHCR で公開し、Dashboard と配備設定を GitHub Release に添付します。[サーバー側の自動更新](deploy/README.md) が有効な環境では、そのタグが更新の承認にもなります。DNS の公開、証明書、共通アカウントの設定は別に行います。
 
 ## ローカル起動
 

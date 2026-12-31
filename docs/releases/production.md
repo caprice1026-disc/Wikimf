@@ -19,7 +19,7 @@ Dashboard は `VITE_API_BASE_URL=/api/v1`、`VITE_LAN_TEST_MODE=0` か両方未�
 
 ## リポジトリと配布方法
 
-**既存リポジトリの main と Web 専用タグを使う。** API、Dashboard、端末アプリ、API 契約を同じコミットで照合できる。通常は短期ブランチで修正し、プルリクエスト（PR）で確認して main に統合する。Web の公開候補には `web-v0.1.0` などのタグを付ける。既存の `v0.1.5-lan.1` と分離し、公開済みタグは付け替えない。複数の旧版に同時に修正を配るときだけ `release/0.1` などを用意する。サーバーの管理担当とコードの編集権限を分ける必要が生じたら、配備手順だけを非公開の別リポジトリに分ける。
+**既存リポジトリの main と Web 専用タグを使う。** API、Dashboard、端末アプリ、API 契約を同じコミットで照合できる。通常は短期ブランチで修正し、プルリクエスト（PR）で確認して main に統合する。Web の公開候補には `web-v0.1.1` などのタグを付ける。既存の `v0.1.5-lan.1` と分離し、公開済みタグは付け替えない。複数の旧版に同時に修正を配るときだけ `release/0.1` などを用意する。サーバーの管理担当とコードの編集権限を分ける必要が生じたら、配備手順だけを非公開の別リポジトリに分ける。
 
 ### 1. PR と main の自動検査
 
@@ -27,22 +27,22 @@ Dashboard は `VITE_API_BASE_URL=/api/v1`、`VITE_LAN_TEST_MODE=0` か両方未�
 
 ### 2. タグで Web 版を承認する
 
-**リポジトリ所有者による新しい `web-v<major>.<minor>.<patch>` タグの push が、配布の承認になる。** [Release Web](../../.github/workflows/web-release.yml) は追加の承認操作なしで非公開 GHCR と公開 GitHub Release まで進む。サーバー側の自動更新が有効な場合は、その版の反映も承認することになる。通常の push や別アプリのタグで配布は行わない。
+**リポジトリ所有者による新しい `web-v<major>.<minor>.<patch>` タグの push が、配布の承認になる。** [Release Web](../../.github/workflows/web-release.yml) は追加の承認操作なしで GHCR の API イメージと GitHub Release を公開する。DB や OIDC の秘密情報はビルドに含めず、サーバーでの起動時に渡す。サーバー側の自動更新が有効な場合は、その版の反映も承認することになる。通常の push や別アプリのタグで配布は行わない。
 
 以下はリリース時だけ行う例。main の先頭に対する Validate MVP の成功を確認し、未使用の版番号を選ぶ。不要な先頭ゼロやプレリリース表記は使用しない。既存タグを移動、削除、強制更新しない。
 
 ```sh
 set -eu
 git fetch origin main --tags
-tag=web-v0.1.0
+tag=web-v0.1.1
 git tag -a "$tag" origin/main -m "Wikimf $tag"
 git push origin "refs/tags/$tag"
 ```
 
 1. `verify` が元のリポジトリ、作成者、タグの形式を検査し、タグの指すコミットと main の先頭が同じか照合する。main への push で起動した同じ SHA の最新 CI の成功を最大約45分待つ。
-2. `publish` が Dashboard と linux/amd64 用の API イメージをビルドし、その組み合わせを `scripts/verify_production.py --image` で検査する。検査したイメージを `ghcr.io/caprice1026-disc/wikimf-backend` に Web タグで登録する。既存の版を上書きしない。公開リポジトリの [Actions の配布物](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts) にイメージ自体は含めない。
-3. `inspect` が別のランナーで [GHCR](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry) への匿名アクセスが拒否されることを確認する。読み取り権限でイメージを再取得し、テスト済みのイメージ ID とタグの digest を照合する。
-4. `release` が main とタグ、CI の成功を再確認する。GitHub Release に `wikimf-web-v0.1.0.tar.gz` と `.sha256` を添付し、再取得して照合する。同じ実行に `verified-<実行回数>-<アーカイブのSHA256>` という検証用の Artifact を90日間保存する。
+2. `publish` が Dashboard と linux/amd64 用の API イメージをビルドし、その組み合わせを `scripts/verify_production.py --image` で検査する。`ghcr.io/caprice1026-disc/wikimf-backend` が公開設定であることを確認し、検査したイメージを Web タグで登録する。既存の版を上書きしない。
+3. `inspect` が別のランナーで [GHCR](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry) から認証なしでイメージを取得する。digest 指定で取得したイメージの ID をテスト済みの ID と照合し、タグ指定でも同じ digest が得られることを確認する。
+4. `release` が main とタグ、CI の成功を再確認する。GitHub Release に `wikimf-web-v0.1.1.tar.gz` と `.sha256` を添付し、再取得して照合する。同じ実行に `verified-<実行回数>-<アーカイブのSHA256>` という検証用の Artifact を90日間保存する。
 
 通常 CI は `python -I -B scripts/test_release_web.py` と `python -I -B scripts/test_fetch_release.py` でタグ判定、配布物、サーバー側の受け取り条件を検査する。登録ジョブだけが `packages: write`、Release 作成ジョブだけが `contents: write` を使う。認証にはジョブごとの `GITHUB_TOKEN` を使う。サーバー用のトークンや SSH 鍵を GitHub に登録しない。
 
@@ -50,7 +50,7 @@ git push origin "refs/tags/$tag"
 
 ### 3. 配布物を確認する
 
-GitHub Release と、対応する Release Web の成功を照合する。配布物の確認例は `sha256sum --check wikimf-web-v0.1.0.tar.gz.sha256`。配布元も検証してから展開する。`wikimf-web-v0.1.0/` の直下に、タグ・コミット・イメージの digest を記録した `release.json`、その digest に固定した `compose.prod.yaml`、`.env.production.example`、`deploy/`、ビルド済みの `dashboard/` が入る。
+GitHub Release と、対応する Release Web の成功を照合する。配布物の確認例は `sha256sum --check wikimf-web-v0.1.1.tar.gz.sha256`。配布元も検証してから展開する。`wikimf-web-v0.1.1/` の直下に、タグ・コミット・イメージの digest を記録した `release.json`、その digest に固定した `compose.prod.yaml`、`.env.production.example`、`deploy/`、ビルド済みの `dashboard/` が入る。
 
 CI の完了待ちで時間切れになった場合は、同じ SHA が main の先頭であることを確認し、タグを作成した本人が再実行する。GHCR 登録後の検査で停止した場合は、登録済みのイメージを上書きしない。検証結果がそろわなければ配備せず、原因を直して新しい版を作る。
 
@@ -81,7 +81,7 @@ Wikimf が使う Web 用クライアントは1つ。Google・GitHub の登録と
 | 用途 | 保存先と使い方 |
 |---|---|
 | OIDC のシークレット | ホストの `WIKIMF_OIDC_SECRET_FILE` に `/opt/yurufuwa-auth/shared/.secrets/wikimf_secret` を指定する。[Compose の secrets](https://docs.docker.com/compose/how-tos/use-secrets/) で Backend だけに渡し、`OIDC_CLIENT_SECRET_FILE=/run/secrets/wikimf_secret` から読む。 |
-| 非公開イメージの取得 | 既存の暗号化済み `/etc/yurufuwa-auth/ghcr.cred` を [systemd の LoadCredentialEncrypted](https://man7.org/linux/man-pages/man5/systemd.exec.5.html) で更新サービスに渡す。GitHub の読み取りと GHCR の pull に限って使う。 |
+| 配布物の検証とイメージの取得 | 既存の暗号化済み `/etc/yurufuwa-auth/ghcr.cred` を [systemd の LoadCredentialEncrypted](https://man7.org/linux/man-pages/man5/systemd.exec.5.html) で更新サービスに渡す。GitHub の読み取りと GHCR の pull に限って使う。 |
 | 更新プログラム | `/opt/wikimf/ops/update.py` と `/opt/wikimf/ops/fetch_release.py` を配布物と分けて管理する。 |
 | 稼働中の版 | `/opt/wikimf/releases/web-vX.Y.Z/` に版ごとに配置する。`/opt/wikimf/current` は現在の版を、`/var/www/wikimf/current` は配信する静的ファイルを指す。 |
 

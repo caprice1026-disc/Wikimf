@@ -54,7 +54,6 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
-      # Never transfer the private image via a public repository's artifacts.
       - name: Build and exercise the exact release candidate
         id: build
         env:
@@ -71,7 +70,7 @@ jobs:
           id=$(docker image inspect --format '{{.Id}}' "wikimf-candidate:$GITHUB_SHA")
           python3 scripts/verify_production.py --image "wikimf-candidate:$GITHUB_SHA"
           echo "image_id=$id" >> "$GITHUB_OUTPUT"
-      - name: Push a new private GHCR version
+      - name: Push a new version to the public GHCR package
         id: push
         env:
           GH_TOKEN: ${{ github.token }}
@@ -80,13 +79,8 @@ jobs:
           set -euo pipefail
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF" --jq .sha)" = "$GITHUB_SHA"
-          url="$GITHUB_API_URL/users/$GITHUB_REPOSITORY_OWNER/packages/container/wikimf-backend"
-          status=$(curl -sS -o package.json -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" "$url")
-          case "$status" in
-            200) jq -e '.visibility == "private"' package.json ;;
-            404) : ;; # New GHCR packages start private.
-            *) echo "Unable to check package visibility ($status)" >&2; exit 1 ;;
-          esac
+          package="users/$GITHUB_REPOSITORY_OWNER/packages/container/wikimf-backend"
+          test "$(gh api "$package" --jq .visibility)" = public
           export DOCKER_CONFIG
           DOCKER_CONFIG=$(mktemp -d)
           trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
@@ -128,20 +122,10 @@ jobs:
     if: github.triggering_actor == github.actor
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    permissions:
-      packages: read
+    permissions: {}
     steps:
-      - name: Require denial of anonymous GHCR manifest access
-        run: |
-          set -euo pipefail
-          if docker --config "$(mktemp -d)" manifest inspect "$IMAGE:$GITHUB_REF_NAME" >/dev/null 2> anonymous.err; then
-            echo 'GHCR image is readable anonymously.' >&2
-            exit 1
-          fi
-          grep -Eiq 'unauthorized|authentication required|denied:|: (denied|forbidden)$|403 Forbidden' anonymous.err || { cat anonymous.err >&2; exit 1; }
-      - name: Verify the image and tag on a fresh runner
+      - name: Verify the public image and tag anonymously on a fresh runner
         env:
-          GH_TOKEN: ${{ github.token }}
           IMAGE_DIGEST: ${{ needs.publish.outputs.digest }}
           EXPECTED: ${{ needs.publish.outputs.image_id }}
         run: |
@@ -149,8 +133,6 @@ jobs:
           [[ $IMAGE_DIGEST =~ ^sha256:[a-f0-9]{64}$ && $EXPECTED =~ ^sha256:[a-f0-9]{64}$ ]]
           export DOCKER_CONFIG
           DOCKER_CONFIG=$(mktemp -d)
-          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
-          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker pull "$IMAGE@$IMAGE_DIGEST"
           test "$(docker image inspect --format '{{.Id}}' "$IMAGE@$IMAGE_DIGEST")" = "$EXPECTED"
           docker pull "$IMAGE:$GITHUB_REF_NAME" | tee pull.log
