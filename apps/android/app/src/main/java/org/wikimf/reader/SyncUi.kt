@@ -4,13 +4,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-internal const val RELINK_REQUIRED = "この端末の連携は無効になりました。Account で再連携してください。"
+internal const val RELINK_REQUIRED = "ログインの有効期限が切れたか、端末の連携が解除されました。もう一度ログインしてください。"
 internal const val CHECK_LINK = "端末連携を確認してください"
 internal const val WEB_RECORDING_STEPS = "Web で「全端末からのクラウド記録」をオンにして「設定を保存」を押してください。"
 
 internal fun syncBlockReason(cloudConsent: Boolean, serverEnabled: Boolean): String? = when {
-    !cloudConsent -> "この端末の同意がオフです。送るには Account の「クラウド読書記録に同意」をオンにしてください。"
-    !serverEnabled -> "前回の確認時は Web で記録が停止中でした。$WEB_RECORDING_STEPS"
+    !cloudConsent -> "この端末で記録と同期を再開してください。"
+    !serverEnabled -> "前回確認したときは、Webで記録がオフでした。$WEB_RECORDING_STEPS"
     else -> null
 }
 
@@ -46,10 +46,10 @@ internal fun previousSyncNote(saved: String, queued: Int): String? =
     else null
 
 internal fun recordingStatusMessage(linked: Boolean, cloudConsent: Boolean, serverEnabled: Boolean, paused: Boolean): String = when {
-    paused -> "記録一時停止中"
-    !linked -> "ゲストで閲覧中。Account で端末を連携できます。"
-    !cloudConsent -> "端末は連携済みです。記録するには Account で「クラウド読書記録に同意」をオンにしてください。"
-    !serverEnabled -> WEB_RECORDING_STEPS
+    !linked -> ""
+    !cloudConsent -> "この端末で記録と同期を一時停止しています。"
+    paused -> "新しい記録を一時停止しています。"
+    !serverEnabled -> "クラウド記録はオフです。「アカウント」から設定を開けます。"
     else -> ""
 }
 

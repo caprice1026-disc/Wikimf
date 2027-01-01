@@ -11,6 +11,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.viewModels
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -69,6 +70,7 @@ private fun HistoryArrow(back: Boolean, enabled: Boolean, onClick: () -> Unit) {
 }
 
 class MainActivity : ComponentActivity() {
+    internal val login by viewModels<DeviceLogin>()
     private lateinit var reader: ReaderController
     private var foreground by mutableStateOf(false)
     private var focused by mutableStateOf(false)
@@ -89,6 +91,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable private fun App() {
         val settings = remember { Settings(applicationContext) }
+        val deviceLogin = login
         val store = remember { LocalStore(applicationContext) }
         val scope = rememberCoroutineScope()
         var tab by rememberSaveable { mutableStateOf("reader") }
@@ -128,13 +131,13 @@ class MainActivity : ComponentActivity() {
                     selected = tab == "reader",
                     onClick = { tab = "reader"; search = false },
                     icon = { Icon(painterResource(R.drawable.ic_reader), contentDescription = null) },
-                    label = { Text("Reader") }
+                    label = { Text("読む") }
                 )
                 NavigationBarItem(
                     selected = tab == "account",
                     onClick = { tab = "account"; search = false },
                     icon = { Icon(painterResource(R.drawable.ic_account), contentDescription = null) },
-                    label = { Text("Account") }
+                    label = { Text("アカウント") }
                 )
             }
         }) { padding ->
@@ -163,7 +166,14 @@ class MainActivity : ComponentActivity() {
                             DropdownMenuItem(text = { Text("ブラウザで開く") }, onClick = { menu = false; external = controller.url })
                             DropdownMenuItem(text = { Text("URLを共有") }, onClick = { menu = false; startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, controller.url), "URLを共有")) })
                             DropdownMenuItem(text = { Text("記事の状態・削除") }, enabled = dashboard != null, onClick = { menu = false; dashboard?.let { openBrowser(DashboardUrls.article(it, controller.articleId)) } })
-                            DropdownMenuItem(text = { Text(if (settings.paused) "記録を再開" else "記録を一時停止") }, onClick = { menu = false; settings.paused = !settings.paused; tick++ })
+                            if (device != null) DropdownMenuItem(
+                                text = { Text(if (settings.recordingStopped) "記録と同期を再開" else "記録と同期を一時停止") },
+                                onClick = {
+                                    menu = false
+                                    settings.pauseRecording(device, !settings.recordingStopped)
+                                    if (!settings.recordingStopped) SyncEngine.schedule(applicationContext)
+                                    tick++
+                                })
                         }
                     }
                 }
@@ -187,8 +197,8 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                     if (search) SearchScreen(settings, store, owner, scope, onClose = { search = false }, onChoose = { openArticle(it, true) }, onExternal = { external = it })
-                    else if (tab == "account") AccountScreen(applicationContext, settings, store, device, scope, openBrowser = ::openBrowser, changed = { tick++ }, logout = { unlinkDeviceId = device?.deviceId })
-                    else if (controller.crashed) TextButton(onClick = { controller.crashed = false; renderGeneration++ }) { Text("Readerの描画が停止しました。再読み込み") }
+                    else if (tab == "account") AccountScreen(applicationContext, settings, store, device, deviceLogin, openBrowser = ::openBrowser, changed = { tick++ }, logout = { unlinkDeviceId = device?.deviceId })
+                    else if (controller.crashed) TextButton(onClick = { controller.crashed = false; renderGeneration++ }) { Text("記事を表示できません。もう一度読み込む") }
                 }
             }
         }
@@ -328,7 +338,7 @@ private fun SearchScreen(
                 val searched = remember(owner, language, historyGeneration) { store.history(owner, "searched", language) }
                 LazyColumn {
                     if (!settings.savesHistory(owner)) item {
-                        Text("履歴を残すには Account で「端末内の記事履歴を保存」をオンにしてください。",
+                        Text("履歴を残すには「アカウント」で「端末内の記事履歴を保存」をオンにしてください。",
                             Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.bodyMedium)
                     } else if (viewed.isEmpty() && searched.isEmpty()) item {
                         Text("記事を開くと、この言語の履歴がここに表示されます。", Modifier.padding(vertical = 12.dp))
@@ -511,7 +521,7 @@ internal class ReaderController(
                             start(metadata.optLong("id"))
                         }
                     }
-                    if (!bridgeEnabled) issue = "このWebViewは安全な計測接続に対応していません。Readerは利用できます"
+                    if (!bridgeEnabled) issue = "この端末では読書を記録できません。記事は引き続き読めます。"
                 }
                 override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) { history(view) }
                 override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: android.net.http.SslError) { handler.cancel(); issue = "安全な接続を確認できませんでした" }
@@ -580,7 +590,7 @@ internal class ReaderController(
         else if (enabled && pageReady && domEligible && resolveJob?.isActive != true && article?.optBoolean("trackable") != false) start(domPageId)
         if (!settings.paused) queueFull = false
         if (bridgeEnabled) recordingNotice = when {
-            queueFull -> "未送信キュー上限に達したため記録を停止しました"
+            queueFull -> "未送信の記録が上限に達したため、新しい記録を停止しました。"
             enabled -> ""
             else -> recordingStatusMessage(settings.device() != null, settings.cloudConsent, settings.serverEnabled, settings.paused)
         }
@@ -596,7 +606,7 @@ internal class ReaderController(
         val session = guard.reset()
         val descriptor = article ?: JSONObject().put("article_id", JSONObject.NULL).put("wiki", UrlPolicy.wiki(url)).put("page_id", fallbackPageId)
         val context = JSONObject().put("article", descriptor).put("deviceId", device.deviceId).put("source", "android_reader").put("epoch", settings.epoch).put("sessionId", session).put("active", true)
-        val bundle = runCatching { activity.assets.open("android-tracker.js").bufferedReader().use { it.readText() } }.getOrElse { issue = "同梱trackerがありません。計測停止中"; return }
+        val bundle = runCatching { activity.assets.open("android-tracker.js").bufferedReader().use { it.readText() } }.getOrElse { issue = "読書を記録できません。記事は引き続き読めます。"; return }
         contextStarted = true
         hostActive = true
         webView?.requestFocus()

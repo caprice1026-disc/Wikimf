@@ -87,7 +87,7 @@ export function ArticlePage() {
             />
             <p className="muted small recording-guide">
               <Link to="/app/settings/privacy#recording">アカウントの記録設定</Link>
-              「全端末からのクラウド記録」をオンにして「設定を保存」を押し、連携した端末でも記録を許可してください。
+              「全端末からのクラウド記録」をオンにして「設定を保存」を押してください。Chrome 拡張を使う場合は拡張でも記録をオンにします。
             </p>
             <section className="article-state">
               <StatusChip state={data.effective_state} />

@@ -121,11 +121,11 @@ export function AccountPage() {
       <section className="panel" id="devices" tabIndex={-1}>
         <h2>連携端末</h2>
         <p className="muted">
-          Chrome 拡張の「アカウントと連携」か、Android Reader の「Account」から連携を始めます。
-          連携する端末から確認ページを開き、そのページで端末に表示された8文字のコードを入力して承認してください。
+          Android アプリでは「アカウント」から「ログインを始める」を、Chrome 拡張では「アカウントと連携」を選びます。
+          Web の確認ページに8文字のコードを入力し、端末を承認してください。
         </p>
         <p className="device-hint">
-          解除する前に、拡張の「連携情報・表示名」か Android の「Account」で端末番号を照合してください。
+          解除する前に、拡張の「連携情報・表示名」か Android の「アカウント」で端末番号を確認してください。
           必要な記録は解除前に同期してください。再連携しても、以前の未送信記録は引き継げません。
           端末内の履歴や未送信記録も消したい場合は、先に各端末で削除してください。
         </p>
@@ -333,7 +333,8 @@ function PairingRequest({ data }: { data: DeviceLink }) {
   const [code, setCode] = useState('');
   const [approved, setApproved] = useState(data.approved);
   const input = useRef<HTMLInputElement>(null);
-  const timezone = useTimezone();
+  const { collectionEnabled } = useAuth();
+  const android = data.source === 'android_reader';
   const expired = mutation.error instanceof ApiError &&
     (mutation.error.status === 410 || mutation.error.code === 'device_link_already_approved');
   const invalid = mutation.error instanceof ApiError && mutation.error.code === 'invalid_user_code';
@@ -346,17 +347,19 @@ function PairingRequest({ data }: { data: DeviceLink }) {
   }, [invalid]);
 
   if (approved) {
-    const nextStep = data.source === 'chrome_extension'
-      ? 'Chrome 拡張を開き直すと、連携結果を確認できます。'
-      : 'Android Reader の「Account」に戻り、「連携を確認」を押してください。';
+    const nextStep = android
+      ? 'Android アプリに自動でログインします。アプリに戻ってください。'
+      : 'Chrome 拡張を開き直すと、連携結果を確認できます。';
     return (
       <div className="panel pairing-approved" role="status">
         <span aria-hidden="true">✓</span>
         <h2>端末の連携を承認しました。</h2>
         <p>{nextStep}</p>
-        <p className="muted">記録する場合は「全端末からのクラウド記録」をオンにして「設定を保存」を押し、端末でも記録を許可します。</p>
-        <Link className="button" to="/app/settings/privacy#recording">記録の設定を確認 →</Link>
-        <Link className="button secondary" to="/app/settings/account#devices">連携端末を確認 →</Link>
+        {collectionEnabled !== true && (
+          <p className="muted">読書を記録するには「全端末からのクラウド記録」をオンにして「設定を保存」を押してください。</p>
+        )}
+        {!android && <p className="muted">Chrome 拡張でも記録をオンにしてください。</p>}
+        <Link className="button secondary" to="/app/settings/privacy#recording">記録の設定を開く</Link>
       </div>
     );
   }
@@ -378,11 +381,7 @@ function PairingRequest({ data }: { data: DeviceLink }) {
       }}
     >
       <h2>{data.display_name}</h2>
-      <p className="muted">{sourceLabel(data.source)} · 有効期限 {dateTime(data.expires_at, timezone)}</p>
-      <p>この端末に許可する操作</p>
-      <ul>
-        {data.scopes.map((scope) => <li key={scope}>{scopes[scope] ?? scope}</li>)}
-      </ul>
+      <p className="muted">確認コードは{dateTime(data.expires_at, 'Asia/Tokyo')}まで有効です（日本時間）。</p>
       <label className="field">
         端末に表示された確認コード
         <input
@@ -404,8 +403,15 @@ function PairingRequest({ data }: { data: DeviceLink }) {
         />
       </label>
       <p id="code-help" className="muted small">
-        0〜9 と A〜F の8文字です。自分で連携を始めた端末だけを承認してください。
+        0〜9とA〜Fの8文字です。自分で連携を始めた端末だけを承認してください。
       </p>
+      {android && <p>承認すると、クラウド記録がオンのときに、この端末で読んだ記事や読書時間、本文を読んだ割合を同期します。</p>}
+      <details>
+        <summary>この端末に許可する操作</summary>
+        <ul>
+          {data.scopes.map((scope) => <li key={scope}>{scopes[scope] ?? scope}</li>)}
+        </ul>
+      </details>
       <MutationNotice value={mutation} />
       <button disabled={mutation.busy || expired || !/^[0-9A-F]{8}$/.test(code)}>
         この端末を承認する
@@ -426,11 +432,11 @@ export function PairingPage() {
         <ThemeButton />
       </header>
       <main>
-        <PageHeader title="端末を連携する" description="連携する端末と、許可する操作を確認してください。" />
+        <PageHeader title="端末を連携する" />
         {!id ? (
           <EmptyState
             title="連携リクエストがありません。"
-            description="Android Reader または Chrome 拡張から連携を始め、表示された確認ページを開いてください。"
+            description="Android アプリか Chrome 拡張で連携を始め、そこから確認ページを開いてください。"
           />
         ) : (
           <Resource value={value}>

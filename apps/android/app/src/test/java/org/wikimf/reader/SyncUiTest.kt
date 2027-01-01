@@ -47,19 +47,20 @@ class SyncUiTest {
     }
     @Test fun readerGuidanceDistinguishesLinkConsentCollectionAndExplicitPause() {
         for (linked in listOf(false,true)) for (consent in listOf(false,true)) for (collection in listOf(false,true)) {
-            assertEquals("記録一時停止中",recordingStatusMessage(linked,consent,collection,true))
+            val paused = recordingStatusMessage(linked, consent, collection, true)
+            if (linked) assertTrue(paused.contains("一時停止")) else assertEquals("", paused)
             val message=recordingStatusMessage(linked,consent,collection,false)
             when {
-                !linked -> assertTrue(message.contains("端末を連携"))
-                !consent -> { assertTrue(message.contains("端末は連携済み"));assertTrue(message.contains("読書記録に同意"));assertFalse(message.contains("端末を連携")) }
-                !collection -> assertEquals(WEB_RECORDING_STEPS, message)
+                !linked -> assertEquals("", message)
+                !consent -> assertTrue(message.contains("記録と同期を一時停止"))
+                !collection -> assertTrue(message.contains("クラウド記録はオフ"))
                 else -> assertEquals("",message)
             }
         }
     }
     @Test fun sendingRequiresBothPermissionsRegardlessOfNewRecordingPause() {
         for (server in listOf(false, true)) {
-            assertTrue(syncBlockReason(false, server)!!.contains("クラウド読書記録に同意"))
+            assertTrue(syncBlockReason(false, server)!!.contains("記録と同期を再開"))
         }
         assertTrue(syncBlockReason(true, false)!!.contains("全端末からのクラウド記録"))
         assertTrue(syncBlockReason(true, false)!!.contains("設定を保存"))

@@ -5,7 +5,6 @@ import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import okhttp3.mockwebserver.MockResponse
@@ -15,7 +14,6 @@ import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.util.UUID
-import java.util.concurrent.atomic.AtomicInteger
 
 /** Opt-in real Account UI with isolated DP data and a loopback stats response only. */
 class PendingRecordUiRegressionTest {
@@ -147,7 +145,7 @@ class PendingRecordUiRegressionTest {
     }
     private fun account(f:Fixture,activity:MainActivity) {
         instrumentation.runOnMainSync { activity.setContent { MaterialTheme(colorScheme = ReaderColors) {
-            AccountScreen(instrumentation.targetContext.createDeviceProtectedStorageContext(),f.settings,f.store,f.device,rememberCoroutineScope(),openBrowser={},changed={},logout={})
+            AccountScreen(instrumentation.targetContext.createDeviceProtectedStorageContext(),f.settings,f.store,f.device,activity.login,openBrowser={},changed={},logout={})
         } } }
         bringForward(activity)
         await("Dedicated Account Activity must be foreground") {
@@ -155,7 +153,7 @@ class PendingRecordUiRegressionTest {
         }
         // The loopback stats response inserts content above the actions.
         // Wait for it before reading coordinates, rather than tapping an old layout.
-        await("The fixture stats response must be visible") { text("自動判定のある記事数")!=null }
+        await("The fixture stats response must be visible") { text("読んだ記事")!=null }
         instrumentation.uiAutomation.waitForIdle(200,5000)
         instrumentation.waitForIdleSync()
     }
@@ -321,7 +319,7 @@ class PendingRecordUiRegressionTest {
         assertEquals("111111-abcdef", f.device.copy(deviceId = id.uppercase()).number)
         assertEquals("不明", f.device.copy(deviceId = "111111abcdef").number)
         bringForward(activity)
-        click("Account")
+        click("アカウント")
         val number = "端末番号 ${f.device.number}"
         await("Linked device number missing from Account") { text(number)?.isVisibleToUser == true }
         assertTrue(f.device.number.matches(Regex("[a-f0-9]{6}-[a-f0-9]{6}")))
@@ -330,16 +328,16 @@ class PendingRecordUiRegressionTest {
         click(label)
         assertNamedSwitch(label, false)
         assertFalse(f.settings.localConsent)
-        click("ログアウト / 端末連携解除")
+        click("ログアウト")
         // Scrolling while the dialog opens can move its first lines out of view.
         await("The unlink dialog must show the same device number") {
             text("端末連携を解除")?.isVisibleToUser == true && text(number)?.isVisibleToUser == true
         }
         click("未送信を端末に残して解除")
         await("Expected guest after removing the binding") { f.settings.device() == null }
-        click("Reader")
-        click("Account")
-        show("未連携・ゲスト")
+        click("読む")
+        click("アカウント")
+        show("ログインを始める")
         assertNamedSwitch(label, false)
         assertEquals(8, f.store.pending(f.device))
     }
@@ -349,9 +347,9 @@ class PendingRecordUiRegressionTest {
         f.add(previous)
         val original = f.rows()
         bringForward(activity)
-        click("Account")
+        click("アカウント")
         show("以前の連携の未送信 1件")
-        click("ログアウト / 端末連携解除")
+        click("ログアウト")
         show("同期するには一度キャンセル")
         assertNull(text("同期して解除"))
         click("現在の未送信を破棄して解除…")
@@ -360,7 +358,7 @@ class PendingRecordUiRegressionTest {
         click("キャンセル")
         assertEquals(f.device, f.settings.device())
         assertEquals(original, f.rows())
-        click("ログアウト / 端末連携解除")
+        click("ログアウト")
         click("現在の未送信を破棄して解除…")
         click("破棄して解除する")
         await("Unlink did not complete") { f.settings.device() == null }
@@ -413,28 +411,22 @@ class PendingRecordUiRegressionTest {
         assertEquals("No additional touch or accessibility target inside $label", listOf(row), controls)
     }
 
-    @Test fun switchesExposeOneNamedControlAndRespectServerAndLocalPermission() = fixture { f, activity ->
+    @Test fun singlePauseSwitchPreservesOldOptOutAndRespectsWebSetting() = fixture { f, activity ->
         f.settings.serverEnabled = false
         account(f, activity)
-        val consent = "クラウド読書記録に同意"
+        val label = "この端末で記録と同期を一時停止"
         val context = instrumentation.targetContext.createDeviceProtectedStorageContext()
-        val changes = AtomicInteger()
-        val unsubscribe = f.settings.observeControl { changes.incrementAndGet() }
-        try {
-            show(consent)
-            assertNamedSwitch(consent, false)
-            assertFalse(Settings(context).cloudConsent)
-            for ((index, expected) in listOf(true, false, true).withIndex()) {
-                click(consent)
-                await("One tap must persist the new consent") { Settings(context).cloudConsent == expected }
-                assertNamedSwitch(consent, expected)
-                assertEquals("Only one setting change per tap", index + 1, changes.get())
-                assertTrue(f.settings.localConsent)
-                assertFalse(f.settings.paused)
-                assertFalse(f.settings.serverEnabled)
-            }
-        } finally {
-            unsubscribe()
+        show(label)
+        assertNull(text("クラウド読書記録に同意"))
+        assertNamedSwitch(label, true)
+        assertFalse(Settings(context).cloudConsent)
+        for (stopped in listOf(false, true, false)) {
+            click(label)
+            await("One tap must persist the pause") { Settings(context).cloudConsent == !stopped }
+            assertNamedSwitch(label, stopped)
+            assertTrue(f.settings.localConsent)
+            assertEquals(stopped, f.settings.paused)
+            assertFalse(f.settings.serverEnabled)
         }
         show("Web の許可を再確認して同期")
         assertNull(text("同期を再試行"))
@@ -453,7 +445,7 @@ class PendingRecordUiRegressionTest {
         f.settings.status = "前回の同期完了"
         account(f, activity)
         show("以前の連携の未送信 1件（送信不可）")
-        show("下に「全連携分の未送信記録を破棄」が表示されます")
+        show("未送信の記録を破棄するには")
         assertNull(text("現在の未送信も破棄の対象"))
         assertNull(text("同期を再試行"))
         assertNull(instrumentation.uiAutomation.rootInActiveWindow?.let { root ->
@@ -475,7 +467,7 @@ class PendingRecordUiRegressionTest {
         repeat(3) { fixture(quarantine=false,appOwned=true) { f,activity ->
             bringForward(activity)
             await("Actual app must be foreground") { instrumentation.uiAutomation.rootInActiveWindow?.packageName?.toString()==instrumentation.targetContext.packageName }
-            click("Account")
+            click("アカウント")
             show("未送信 8件・隔離 0件")
             val original=f.rows()
             repeat(5) { SyncUiUpdates.changed() }

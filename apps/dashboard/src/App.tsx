@@ -137,7 +137,7 @@ function LandingPage() {
         <article>
           <Icon name="shield" />
           <h2>記録を自分で管理する</h2>
-          <p>記録は最初はオフです。アカウントで収集を許可し、記録したい端末ごとに同意します。</p>
+          <p>クラウド記録は最初はオフです。記録を始める時期や公開範囲を自分で選べます。</p>
         </article>
       </section>
     </BasicShell>

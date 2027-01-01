@@ -105,7 +105,7 @@ class ReaderLifecycleRegressionTest {
                 instrumentation.runOnMainSync {
                     settings.paused = true
                     controller!!.activeChanged()
-                    assertEquals("記録一時停止中", controller!!.status)
+                    assertEquals("新しい記録を一時停止しています。", controller!!.status)
                 }
                 assertEquals(current, session())
                 instrumentation.runOnMainSync {

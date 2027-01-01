@@ -76,19 +76,19 @@ class DashboardLinkIntegrationTest {
             instrumentation.waitForIdleSync()
             val accountDeadline = SystemClock.elapsedRealtime() + 10_000
             do {
-                click("Account")
+                click("アカウント")
                 Thread.sleep(300)
                 val root = instrumentation.uiAutomation.rootInActiveWindow
                 if (root != null && matches(root, "端末内の記事履歴を保存").isNotEmpty()) break
                 assertTrue("Account content did not appear", SystemClock.elapsedRealtime() < accountDeadline)
             } while (true)
-            click("Dashboardを開く")
+            click("ダッシュボードを開く")
             val overview = intents.poll(3, TimeUnit.SECONDS)
             assertEquals("$expectedOrigin/app", overview)
             println("Captured ACTION_VIEW $overview")
-            click("全端末の記録停止・削除・export・公開設定")
+            click("記録と公開範囲の設定を開く")
             val privacy = intents.poll(3, TimeUnit.SECONDS)
-            assertEquals("$expectedOrigin/app/settings/privacy", privacy)
+            assertEquals("$expectedOrigin/app/settings/privacy#recording", privacy)
             println("Captured ACTION_VIEW $privacy")
         } finally {
             instrumentation.removeMonitor(monitor)

@@ -67,6 +67,14 @@ class Settings(context: Context) {
     var paused: Boolean
         get() = prefs.getBoolean("paused", false)
         set(value) { prefs.edit().putBoolean("paused", value).apply() }
+    // An older install may have opted out of uploads, or only paused new readings.
+    val recordingStopped: Boolean get() = paused || !cloudConsent
+    fun pauseRecording(device: LinkedDevice, stop: Boolean) = recordingLocked {
+        if (device != device()) return@recordingLocked
+        controlOrder.invalidate()
+        prefs.edit().putBoolean("paused", stop).putBoolean("cloud_consent", !stop).apply()
+        SyncUiUpdates.changed()
+    }
     var status: String
         get() = prefs.getString("sync_status", "未連携")!!
         set(value) { prefs.edit().putString("sync_status", value).apply(); SyncUiUpdates.changed() }
@@ -87,8 +95,13 @@ class Settings(context: Context) {
             if (key in setOf("epoch", "server_enabled", "deletion_markers", "cloud_consent", "paused", "api_url") ||
                 (key == "sync_status" && status == RELINK_REQUIRED)) changed()
         }
+        val binding = SharedPreferences.OnSharedPreferenceChangeListener { _, key -> if (key == "device") changed() }
         prefs.registerOnSharedPreferenceChangeListener(listener)
-        return { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+        secure.registerOnSharedPreferenceChangeListener(binding)
+        return {
+            prefs.unregisterOnSharedPreferenceChangeListener(listener)
+            secure.unregisterOnSharedPreferenceChangeListener(binding)
+        }
     }
     var language: String
         get() = prefs.getString("language", if (java.util.Locale.getDefault().language == "ja") "jawiki" else "enwiki")!!
@@ -103,22 +116,33 @@ class Settings(context: Context) {
             generateKey()
         }
     }
-    fun device(): LinkedDevice? = runCatching {
-        val packed = secure.getString("device", null) ?: return null
+    private fun readSecret(name: String): JSONObject? {
+        val packed = secure.getString(name, null) ?: return null
         val bytes = Base64.decode(packed, Base64.NO_WRAP)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes.copyOfRange(0, 12))) }
-        val json = JSONObject(String(cipher.doFinal(bytes.copyOfRange(12, bytes.size)), Charsets.UTF_8))
-        LinkedDevice(json.getString("user_id"), json.getString("device_id"), json.getString("token"), json.getString("display_name"))
-    }.getOrNull()
-    fun saveDevice(device: LinkedDevice) = recordingLocked {
-        val json = JSONObject().put("user_id", device.userId).put("device_id", device.deviceId).put("token", device.token).put("display_name", device.displayName)
+        return JSONObject(String(cipher.doFinal(bytes.copyOfRange(12, bytes.size)), Charsets.UTF_8))
+    }
+    private fun encrypt(json: JSONObject): String {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
         val packed = cipher.iv + cipher.doFinal(json.toString().toByteArray(Charsets.UTF_8))
+        return Base64.encodeToString(packed, Base64.NO_WRAP)
+    }
+    internal var pendingLogin: JSONObject?
+        get() = runCatching { readSecret("login") }.getOrNull()
+        set(value) { secure.edit().putString("login", value?.let(::encrypt)).apply() }
+    fun device(): LinkedDevice? = runCatching {
+        val json = readSecret("device") ?: return null
+        LinkedDevice(json.getString("user_id"), json.getString("device_id"), json.getString("token"), json.getString("display_name"))
+    }.getOrNull()
+    fun saveDevice(device: LinkedDevice, epoch: Int = 1, approved: Boolean = false) = recordingLocked {
+        val json = JSONObject().put("user_id", device.userId).put("device_id", device.deviceId).put("token", device.token).put("display_name", device.displayName)
+        val encrypted = encrypt(json)
         controlOrder.invalidate(bindingChanged = true)
-        secure.edit().putString("device", Base64.encodeToString(packed, Base64.NO_WRAP)).commit()
-        prefs.edit().remove("deletion_markers").putInt("epoch", 1).putBoolean("server_enabled", false).apply()
-        cloudConsent = false
-        status = "クラウド記録停止中"
+        // Never inherit an earlier user's server setting. Wait for fresh recording control.
+        prefs.edit().remove("deletion_markers").putInt("epoch", epoch).putBoolean("server_enabled", false)
+            .putBoolean("cloud_consent", approved && !paused).apply()
+        secure.edit().remove("login").putString("device", encrypted).commit()
+        status = if (approved) "同期中" else "クラウド記録停止中"
     }
     fun unlink(message: String = "未連携") = recordingLocked {
         controlOrder.invalidate(bindingChanged = true)

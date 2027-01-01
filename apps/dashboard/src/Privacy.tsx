@@ -146,7 +146,7 @@ function PrivacyForm({ saved }: { saved: Privacy }) {
         )}
         {recordingStarted && (
           <>
-            <p>次に Chrome 拡張か Android Reader を連携し、記録したい端末でも記録を許可してください。</p>
+            <p>Android アプリはログイン後に記録が始まります。Chrome 拡張では連携後に記録をオンにしてください。</p>
             <Link className="button secondary" to="/app/settings/account#devices">端末の設定を見る →</Link>
           </>
         )}
@@ -171,7 +171,7 @@ function PrivacyForm({ saved }: { saved: Privacy }) {
           <label className="toggle-row">
             <span>
               <strong>全端末からのクラウド記録</strong>
-              <small>切り替えた後に「設定を保存」を押すと反映されます。端末ごとの同意も必要です。</small>
+              <small>切り替えた後に「設定を保存」を押すと反映されます。</small>
             </span>
             <input
               type="checkbox"
@@ -192,7 +192,7 @@ function PrivacyForm({ saved }: { saved: Privacy }) {
             <p>
               再開後は、端末の設定によって停止前の未送信記録が自動で送られることがあります。不要な記録は再開前に各端末で破棄してください。
               Chrome 拡張は「記録停止中も保存済みを自動送信」がオンなら、新しい記録がオフでも送信します。
-              Android Reader では「クラウド読書記録に同意」を確認してください。
+              Android アプリでは「アカウント」で記録と同期を一時停止できます。
             </p>
             <p>
               収集するのは記事 ID、表示状況、時間などの読書記録です。本文全文、入力内容、Wikipedia

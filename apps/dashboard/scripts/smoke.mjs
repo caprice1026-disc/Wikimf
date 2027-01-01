@@ -349,7 +349,7 @@ await page.route('**/api/v1/**', async (route) => {
       display_name: path.endsWith('/phone') ? 'Android fixture' : 'Chrome fixture',
       source: path.endsWith('/phone') ? 'android_reader' : 'chrome_extension',
       scopes: ['reading:write', 'reading:read', 'profile:read'],
-      expires_at: new Date(Date.now() + 300_000).toISOString(),
+      expires_at: path.endsWith('/phone') ? '2099-01-01T15:05:01.123456Z' : new Date(Date.now() + 300_000).toISOString(),
       approved: false,
     };
   else if (path === '/me/history') {
@@ -1252,9 +1252,11 @@ async function checkReauthenticationAndPairing() {
   await page.getByRole('heading', { name: '端末の連携を承認しました。' }).waitFor();
   await page.getByText(/Chrome 拡張を開き直す/).waitFor();
   await page.goto(`${base}/link-device/phone`);
+  await page.getByText(/1月2日 00:05まで有効です（日本時間）/).waitFor();
   await code.fill('A3F09B2C');
   await approve.click();
-  await page.getByText(/Android Reader .*「連携を確認」/).waitFor();
+  await page.getByText(/Android アプリに自動でログイン/).waitFor();
+  assert.equal(await page.getByText(/「連携を確認」/).count(), 0);
   await page.goto(`${base}/link-device/expired`);
   await code.fill('A3F09B2C');
   await approve.click();

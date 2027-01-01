@@ -85,8 +85,8 @@ export function EmptyLibrary({ heading }: EmptyHeading) {
       illustrated
       description={
         paused
-          ? '「全端末からのクラウド記録」をオンにして「設定を保存」を押します。次に Chrome 拡張か Android Reader を連携し、端末でも記録を許可してください。'
-          : 'Chrome 拡張か Android Reader を連携し、端末でも記録を許可してください。Wikipedia を読むと、ここに記録が表示されます。'
+          ? '「全端末からのクラウド記録」をオンにして「設定を保存」を押してください。'
+          : 'Android アプリにログインするか、Chrome 拡張を連携して記録をオンにしてください。Wikipedia を読むと、ここに記録が表示されます。'
       }
     >
       {paused && (
