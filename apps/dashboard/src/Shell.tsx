@@ -64,6 +64,14 @@ export function ThemeButton() {
   );
 }
 
+function YurufuwaLink({ children }: { children: ReactNode }) {
+  return (
+    <a href="https://yurufuwasystem.dev/" target="_blank" rel="noopener noreferrer">
+      {children}
+    </a>
+  );
+}
+
 export function BasicShell({ children }: { children: ReactNode }) {
   return (
     <div className="basic-shell">
@@ -78,6 +86,7 @@ export function BasicShell({ children }: { children: ReactNode }) {
       </header>
       <main>{children}</main>
       <footer>
+        <YurufuwaLink>ゆるふわシステム <span aria-hidden="true">↗</span></YurufuwaLink>
         <a href="/privacy">プライバシーポリシー</a>
         <p>wikimf は Wikipedia・Wikimedia Foundation とは独立した非公式サービスです。</p>
       </footer>
@@ -119,6 +128,14 @@ export function MorePage() {
             <Icon name="chevron" />
           </Link>
         ))}
+        <YurufuwaLink>
+          <Icon name="globe" />
+          <div>
+            <strong>ゆるふわシステム</strong>
+            <span>公式サイトを開く</span>
+          </div>
+          <Icon name="external" />
+        </YurufuwaLink>
       </div>
     </div>
   );
@@ -218,6 +235,12 @@ export function AppShell() {
       <aside className="sidebar" aria-label="メニュー">
         <Navigation items={primary} current={current} label="メインナビゲーション" />
         <Navigation items={settings} current={current} label="設定" className="sidebar-settings" />
+        <nav className="sidebar-settings" aria-label="関連サイト">
+          <YurufuwaLink>
+            <span className="nav-symbol"><Icon name="external" /></span>
+            <span className="nav-label">ゆるふわシステム</span>
+          </YurufuwaLink>
+        </nav>
       </aside>
       <main id="main-content" className="main-content" tabIndex={-1}>
         <Outlet />

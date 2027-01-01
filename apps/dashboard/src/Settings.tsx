@@ -91,7 +91,7 @@ export function AccountPage() {
       <SettingsTabs />
       <ReauthenticationPanel />
       <section className="panel">
-        <h2>{lan ? '検証アカウント' : 'YurufuwaSystem 共通アカウント'}</h2>
+        <h2>{lan ? '検証アカウント' : 'ゆるふわシステムの共通アカウント'}</h2>
         <p>
           <strong>{displayName}</strong>
         </p>

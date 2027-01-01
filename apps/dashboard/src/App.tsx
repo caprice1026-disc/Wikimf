@@ -165,7 +165,7 @@ function LoginPage() {
           <a className="button login-button" href="/lan-login">検証ユーザーでログイン</a>
         ) : (
           <>
-            <p>YurufuwaSystem の共通アカウントを使います。次の画面で Google または GitHub を選べます。</p>
+            <p>ゆるふわシステムの共通アカウントを使います。次の画面で Google または GitHub を選べます。</p>
             <a
               className="button login-button"
               href={apiUrl(`/auth/oidc/start?return_to=${encodeURIComponent(allowedReturn)}`)}

@@ -278,6 +278,12 @@ internal fun AccountScreen(
                 }
                 item { TextButton(onClick = logout) { Text("ログアウト") } }
             }
+            item {
+                HorizontalDivider()
+                TextButton(onClick = { openBrowser("https://yurufuwasystem.dev/") }) {
+                    Text("ゆるふわシステムの公式サイトを開く")
+                }
+            }
         }
     }
     if (clearHistory) {

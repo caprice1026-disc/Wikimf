@@ -181,9 +181,9 @@ class PendingRecordUiRegressionTest {
             }
         }
     }
-    private fun account(f:Fixture,activity:MainActivity) {
+    private fun account(f:Fixture,activity:MainActivity, openBrowser: (String) -> Unit = {}) {
         instrumentation.runOnMainSync { activity.setContent { MaterialTheme(colorScheme = ReaderColors) {
-            AccountScreen(instrumentation.targetContext.createDeviceProtectedStorageContext(),f.settings,f.store,f.device,activity.login,openBrowser={},changed={},logout={})
+            AccountScreen(instrumentation.targetContext.createDeviceProtectedStorageContext(),f.settings,f.store,f.device,activity.login,openBrowser=openBrowser,changed={},logout={})
         } } }
         bringForward(activity)
         await("Dedicated Account Activity must be foreground") {
@@ -195,6 +195,14 @@ class PendingRecordUiRegressionTest {
         instrumentation.uiAutomation.waitForIdle(200,5000)
         instrumentation.waitForIdleSync()
     }
+    @Test fun officialSiteOpensWithoutAccountOrArticleData() = fixture { f, activity ->
+        val destination = AtomicReference<String>()
+        account(f, activity) { destination.set(it) }
+        click("ゆるふわシステムの公式サイトを開く", accessibility = true)
+        await("Official site link must open the browser") { destination.get() != null }
+        assertEquals("https://yurufuwasystem.dev/", destination.get())
+    }
+
     @Test fun emptyPendingRecordsShowNoTargetAndReactToNewRowsAndAck()=fixture(quarantine=false) { f,activity ->
         f.rows().keys.forEach(f.store::ack)
         account(f,activity)

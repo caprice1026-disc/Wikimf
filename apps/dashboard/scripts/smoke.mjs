@@ -475,13 +475,23 @@ async function checkEmptyJournal() {
   await empty.waitFor();
 }
 
+async function checkYurufuwaLink(container) {
+  const link = container.getByRole('link', { name: /^ゆるふわシステム/ });
+  await link.waitFor({ state: 'visible' });
+  assert.equal(await link.getAttribute('href'), 'https://yurufuwasystem.dev/');
+  assert.equal(await link.getAttribute('target'), '_blank');
+  assert.equal(await link.getAttribute('rel'), 'noopener noreferrer');
+}
+
 async function checkLoginAndRedirects() {
   const policy = page.getByRole('link', { name: 'プライバシーポリシー', exact: true });
   await page.goto(`${base}/`);
   await capture('landing-desktop');
+  await checkYurufuwaLink(page.locator('footer'));
   await policy.click();
   await page.getByRole('heading', { name: 'プライバシーポリシー', level: 1 }).waitFor();
   assert.equal(new URL(page.url()).pathname, '/privacy');
+  await checkYurufuwaLink(page.locator('footer'));
   assert.ok(await page.locator('#delete').getByRole('link', { name: '記録と公開設定' }).isVisible());
   await page.locator('#sharing').getByText(/共通のユーザー ID/).waitFor();
   await page.locator('#delete').getByText(/共通アカウントとほかのサービスのデータは残ります/).waitFor();
@@ -489,6 +499,7 @@ async function checkLoginAndRedirects() {
   await page.getByRole('heading', { name: 'wikimf にログイン' }).waitFor();
   assert.equal(await policy.getAttribute('href'), '/privacy');
   await capture('login-desktop');
+  await checkYurufuwaLink(page.locator('footer'));
   const login = page.getByRole('link', { name: '共通アカウントでログイン', exact: true });
   const start = new URL(await login.getAttribute('href'), base);
   assert.equal(start.pathname, '/api/v1/auth/oidc/start');
@@ -1409,6 +1420,7 @@ async function checkPartialErrorRetry() {
 }
 
 async function checkCompactLayouts() {
+  await checkYurufuwaLink(page.locator('.sidebar'));
   await page.setViewportSize({ width: 320, height: 640 });
   await page.evaluate(() => {
     document.documentElement.style.fontSize = '32px';
@@ -1476,6 +1488,9 @@ async function checkCompactLayouts() {
     'article record has no horizontal overflow'
   );
   await capture('article-phone');
+  await page.getByRole('link', { name: 'その他', exact: true }).click();
+  await checkYurufuwaLink(page.locator('.more-links'));
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 }
 
 async function checkHistoryAndAccountDeletion() {
@@ -1546,6 +1561,7 @@ try {
   await checkHistoryAndAccountDeletion();
   assert.deepEqual(problems, [], 'no uncaught browser errors');
   const verified = [
+    'yurufuwa-site-links',
     'system-appearance',
     'unsaved-privacy-in-viewport',
     'enlarged-privacy-keyboard-and-revert',
