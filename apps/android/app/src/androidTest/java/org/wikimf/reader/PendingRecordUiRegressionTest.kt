@@ -5,6 +5,7 @@ import android.app.Instrumentation
 import android.content.ClipboardManager
 import android.content.Intent
 import android.graphics.Rect
+import android.os.Build
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
@@ -60,22 +61,21 @@ class PendingRecordUiRegressionTest {
         error("$message; last fixture click: $lastClick")
     }
     private fun show(label:String):AccessibilityNodeInfo {
-        var direction = AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
-        repeat(15) {
+        val automation = instrumentation.uiAutomation
+        repeat(15) { attempt ->
+            // Compose may reuse a virtual node as a row scrolls into view.
+            // Read the new node rather than the cached offscreen bounds.
+            if (attempt > 0 && Build.VERSION.SDK_INT >= 34) automation.clearCache()
             text(label)?.let { return it }
-            instrumentation.uiAutomation.rootInActiveWindow?.let { root ->
-                // Layout can change as counts and stats appear. Search both ways
-                // instead of repeatedly scrolling a list that is already at its end.
-                val list = find(root) { it.isScrollable && it.className != "android.webkit.WebView" }
-                if (list != null && !list.performAction(direction)) {
-                    direction = if (direction == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
-                        AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD else AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
-                }
-            }
-            // The first tap cancels a still-running Compose scroll. Let it settle
-            // before deciding whether another page of scrolling is necessary.
-            Thread.sleep(100) // Wait for the first accessibility event before checking idle.
-            instrumentation.uiAutomation.waitForIdle(400, 5000)
+            if (attempt == 14) return@repeat
+            val root = automation.rootInActiveWindow
+            val list = root?.let { find(it) { node -> node.isScrollable && node.className != "android.webkit.WebView" } }
+            // A Compose action may return false even though a scroll has started.
+            val direction = if (attempt < 7) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+                else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+            list?.performAction(direction)
+            Thread.sleep(150)
+            automation.waitForIdle(400, 5000)
         }
         failWithScreen("Account text did not appear: $label")
     }
@@ -495,8 +495,11 @@ class PendingRecordUiRegressionTest {
         await("Account statistics must load before scrolling") { text("自動で記録した記事") != null }
         assertEquals(PendingCounts(8, 1), f.store.pendingCounts(f.device))
         instrumentation.uiAutomation.waitForIdle(400, 5000)
-        show("前回までの未送信 1件")
+        show("前回までの未送信 1件（再送できません）")
         click("ログアウト", accessibility = true)
+        await("The logout dialog must distinguish records from previous logins") {
+            text("この端末からログアウトしますか？") != null && text("前回までの未送信 1件") != null
+        }
         show("同期するには「キャンセル」")
         assertNull(text("同期してログアウト"))
         click("未送信の記録を削除してログアウト…")
