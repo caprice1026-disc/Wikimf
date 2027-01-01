@@ -1,5 +1,8 @@
 package org.wikimf.reader
 
+import android.app.Activity
+import android.app.Instrumentation
+import android.content.ClipboardManager
 import android.content.Intent
 import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo
@@ -7,15 +10,20 @@ import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.test.platform.app.InstrumentationRegistry
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
+import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
-/** Opt-in real Account UI with isolated DP data and a loopback stats response only. */
+/** Opt-in real Account UI with isolated data and loopback-only API fixtures. */
 class PendingRecordUiRegressionTest {
     private val instrumentation get()=InstrumentationRegistry.getInstrumentation()
     private var lastClick="none"
@@ -54,11 +62,13 @@ class PendingRecordUiRegressionTest {
             instrumentation.uiAutomation.rootInActiveWindow?.let { root ->
                 find(root) { it.isScrollable }?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
             }
-            Thread.sleep(150)
+            // The first tap cancels a still-running Compose scroll. Let it settle
+            // before deciding whether another page of scrolling is necessary.
+            instrumentation.uiAutomation.waitForIdle(500, 5000)
         }
         error("Account text did not appear: $label")
     }
-    private fun click(label:String):AccessibilityNodeInfo {
+    private fun click(label:String, accessibility: Boolean = text(label) == null):AccessibilityNodeInfo {
         show(label)
         // ACTION_SCROLL_FORWARD animates, so Main idle alone does not mean
         // accessibility coordinates have stopped moving.
@@ -76,6 +86,13 @@ class PendingRecordUiRegressionTest {
             } }
             while(node!=null&&!node.isClickable)node=node.parent
             if(node!=null&&node.isEnabled){clicked=node;true}else false
+        }
+        // Newly inserted or scrolled rows can move between layout and touch dispatch.
+        // Exercise their accessibility action and assert the resulting dialog.
+        if (accessibility) {
+            lastClick = label
+            clicked!!.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            return clicked!!
         }
         // Use the same touch path as the independent review. Virtual Compose
         // ACTION_CLICK can return false while asynchronously opening a dialog.
@@ -160,20 +177,23 @@ class PendingRecordUiRegressionTest {
     @Test fun emptyPendingRecordsShowNoTargetAndReactToNewRowsAndAck()=fixture(quarantine=false) { f,activity ->
         f.rows().keys.forEach(f.store::ack)
         account(f,activity)
-        show("破棄する未送信記録・隔離診断はありません")
+        show("ダッシュボードを開く")
+        assertNull(text("隔離診断"))
         assertNull(text("全連携分の未送信記録を破棄"))
         val id=f.add()
         show("全連携分の未送信記録を破棄")
-        assertNull(text("破棄する未送信記録・隔離診断はありません"))
-        click("全連携分の未送信記録を破棄")
+        assertNotNull(text("未送信 1件"))
+        click("全連携分の未送信記録を破棄", accessibility = true)
         await("New row must open its confirmation") { text("未送信記録を破棄しますか？")!=null && text("未送信 1件・隔離 0件")!=null }
         click("キャンセル");assertEquals(setOf(id),f.rows().keys)
+        await("Cancel must return to Account") { text("全連携分の未送信記録を破棄") != null }
         f.store.ack(id)
-        show("破棄する未送信記録・隔離診断はありません")
+        await("Discard action must disappear after the last ACK") { text("全連携分の未送信記録を破棄") == null }
         assertNull(text("全連携分の未送信記録を破棄"))
         // Diagnostic-only data is still a valid discard target.
         val diagnostic=f.add();f.store.quarantine(diagnostic,"schema_invalid")
-        show("全連携分の未送信記録を破棄");click("全連携分の未送信記録を破棄")
+        await("Quarantine must replace the pending row") { text("未送信 0件・隔離 1件") != null }
+        click("全連携分の未送信記録を破棄", accessibility = true)
         await("Diagnostic-only confirmation must be explicit") { text("未送信記録を破棄しますか？")!=null && text("未送信 0件・隔離 1件")!=null }
         click("キャンセル");assertEquals(1,f.store.quarantined(f.device.userId))
     }
@@ -313,6 +333,88 @@ class PendingRecordUiRegressionTest {
         }
     }
 
+    @Test fun approvalSignsInWithoutASecondTapAndCancelForgetsTheCode() = fixture(appOwned = true) { f, activity ->
+        bringForward(activity)
+        val approved = AtomicBoolean()
+        val opened = AtomicReference<String>()
+        val monitor = object : Instrumentation.ActivityMonitor() {
+            override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
+                if (intent.action != Intent.ACTION_VIEW) return null
+                opened.set(intent.dataString)
+                return Instrumentation.ActivityResult(Activity.RESULT_CANCELED, Intent())
+            }
+        }
+        MockWebServer().use { server ->
+            server.start()
+            val base = server.url("/").toString().trimEnd('/')
+            val id = UUID.randomUUID().toString()
+            val target = "$base/link-device/$id"
+            val code = "0F60684D"
+            val secret = UUID.randomUUID().toString()
+            val grant = JSONObject().put("link_id", id).put("verification_url", target).put("user_code", code)
+                .put("device_secret", secret).put("expires_at", Instant.now().plusSeconds(120))
+            val deviceId = UUID.randomUUID().toString()
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val result = when (request.path?.removePrefix("/api/v1")) {
+                        "/config" -> JSONObject().put("dashboard_url", base)
+                        "/device-links" -> grant
+                        "/device-links/$id/exchange" -> {
+                            if (JSONObject(request.body.readUtf8()).getString("device_secret") != secret)
+                                return MockResponse().setResponseCode(403).setBody("{}")
+                            if (!approved.get()) return MockResponse().setResponseCode(409)
+                                .setBody("""{"error":{"code":"authorization_pending"}}""")
+                            JSONObject().put("device_id", deviceId).put("user_id", f.device.userId)
+                                .put("token", "test-only").put("display_name", "試用読者").put("recording_epoch", 1)
+                        }
+                        "/me/recording-control" -> JSONObject().put("device_id", deviceId).put("user_id", f.device.userId)
+                            .put("collection_enabled", false).put("recording_epoch", 1)
+                        else -> return MockResponse().setResponseCode(404).setBody("{}")
+                    }
+                    return MockResponse().setBody(result.toString())
+                }
+            }
+            f.settings.apiUrl = "$base/api/v1"
+            instrumentation.addMonitor(monitor)
+            try {
+                click("アカウント")
+                await("Login must be available") { text("ログインを始める") != null }
+                assertNull(text("API URL"))
+                click("ログインを始める")
+                await("Grant missing") { text(code) != null && text("日本時間") != null }
+                assertNull(text("連携を確認"))
+                assertEquals(id, f.settings.pendingLogin?.getString("link_id"))
+                val prefs = activity.getSharedPreferences("encrypted_credentials", 0)
+                assertFalse(prefs.getString("login", "")!!.contains(secret))
+                click("キャンセル")
+                await("Cancelled grant was retained") { f.settings.pendingLogin == null && text(code) == null }
+                click("ログインを始める")
+                await("Second grant missing") { text(code) != null }
+                click("コードをコピーしてWebを開く")
+                await("Approval URL missing") { opened.get() == target }
+                instrumentation.runOnMainSync {
+                    val clip = activity.getSystemService(ClipboardManager::class.java).primaryClip
+                    assertEquals(code, clip?.getItemAt(0)?.text.toString())
+                }
+                click("読む")
+                approved.set(true)
+                await("Approval must apply even on a different tab") { f.settings.device()?.deviceId == deviceId }
+                assertNull(f.settings.pendingLogin)
+                assertTrue(f.settings.cloudConsent)
+                assertFalse(f.settings.serverEnabled)
+                assertEquals(8, f.store.pending(f.device))
+                click("アカウント")
+                await("Account should display the user") { text("試用読者") != null }
+                await("Web opt-in should be the only next step") { text("Webで記録の設定を開く") != null }
+                assertNull(text("Web の許可を再確認して同期"))
+                assertNull(text("クラウド読書記録に同意"))
+            } finally {
+                instrumentation.removeMonitor(monitor)
+                instrumentation.runOnMainSync { activity.login.cancel() }
+            }
+        }
+    }
+
     @Test fun deviceNumberAndLocalHistorySwitchFollowAccount() = fixture(appOwned = true) { f, activity ->
         val id = "30000000-0000-4000-8000-111111abcdef"
         assertEquals("111111-abcdef", f.device.copy(deviceId = id).number)
@@ -324,11 +426,12 @@ class PendingRecordUiRegressionTest {
         await("Linked device number missing from Account") { text(number)?.isVisibleToUser == true }
         assertTrue(f.device.number.matches(Regex("[a-f0-9]{6}-[a-f0-9]{6}")))
         val label = "端末内の記事履歴を保存"
+        await("History setting must be visible after stats load") { text("読んだ記事") != null && text(label) != null }
         assertNamedSwitch(label, true)
         click(label)
         assertNamedSwitch(label, false)
         assertFalse(f.settings.localConsent)
-        click("ログアウト")
+        click("ログアウト", accessibility = true)
         // Scrolling while the dialog opens can move its first lines out of view.
         await("The unlink dialog must show the same device number") {
             text("端末連携を解除")?.isVisibleToUser == true && text(number)?.isVisibleToUser == true
@@ -338,6 +441,7 @@ class PendingRecordUiRegressionTest {
         click("読む")
         click("アカウント")
         show("ログインを始める")
+        show(label)
         assertNamedSwitch(label, false)
         assertEquals(8, f.store.pending(f.device))
     }
@@ -428,12 +532,28 @@ class PendingRecordUiRegressionTest {
             assertEquals(stopped, f.settings.paused)
             assertFalse(f.settings.serverEnabled)
         }
-        show("Web の許可を再確認して同期")
+        show("Webで記録の設定を開く")
         assertNull(text("同期を再試行"))
         f.settings.serverEnabled = true
         f.settings.status = "前回の同期完了"
         await("A later Web opt-in must restore retry") { text("同期を再試行") != null }
-        assertNull(text("Web の許可を再確認して同期"))
+        assertNull(text("Webで記録の設定を開く"))
+        assertEquals(8, f.store.pending(f.device))
+    }
+
+    @Test fun legacyPauseAllowsStoppingUploadsWithoutResumingRecording() = fixture { f, activity ->
+        f.settings.cloudConsent = true
+        f.settings.paused = true
+        account(f, activity)
+        val label = "この端末で記録と同期を一時停止"
+        show(label)
+        assertNamedSwitch(label, false)
+        show("新しい記録を再開")
+        click(label)
+        assertNamedSwitch(label, true)
+        assertFalse(f.settings.cloudConsent)
+        assertTrue(f.settings.paused)
+        show("全連携分の未送信記録を破棄")
         assertEquals(8, f.store.pending(f.device))
     }
 
@@ -461,7 +581,7 @@ class PendingRecordUiRegressionTest {
         assertNotNull(text("未送信 8件・隔離 0件"));show("現在の未送信記録はまだ同期されていません")
         f.rows().keys.forEach(f.store::ack)
         await("ACK must restore the empty-queue success display") { text("同期状態: 前回の同期完了")!=null }
-        assertNotNull(text("未送信 0件・隔離 0件"));assertNull(text("現在の未送信記録はまだ同期されていません"))
+        assertNull(text("未送信 8件"));assertNull(text("現在の未送信記録はまだ同期されていません"))
     }
     @Test fun actualAppDestructionWithQueuedSyncNotificationsKeepsItsOwnedDatabaseLifecycleSafe() {
         repeat(3) { fixture(quarantine=false,appOwned=true) { f,activity ->

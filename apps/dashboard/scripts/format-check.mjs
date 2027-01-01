@@ -5,6 +5,7 @@ import {
   isCalendarDate,
   libraryDate,
   activityDates,
+  codeDeadline,
   dateTime,
   duration,
   localDate,
@@ -15,6 +16,8 @@ import {
   zonedMidnight,
 } from '../src/format.ts';
 
+assert.equal(codeDeadline('2027-01-01T15:05:34.009317+00:00'), '1月2日 00:05まで（日本時間）');
+assert.equal(codeDeadline('2027-01-01T14:35:34.009317+00:00'), '1月1日 23:35まで（日本時間）');
 assert.equal(zonedMidnight('2026-10-04', 'Asia/Tokyo'), '2026-10-03T15:00:00.000Z');
 assert.deepEqual(activityDates('2026-03-08', '2026-03-08', 'America/New_York'), {
   from: '2026-03-08T05:00:00.000Z',

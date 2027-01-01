@@ -149,6 +149,7 @@ function LoginPage() {
   const [params] = useSearchParams();
   const returnTo = params.get('returnTo') || '/app';
   const allowedReturn = safeLoginReturn(returnTo);
+  const linking = allowedReturn.startsWith('/link-device/') || allowedReturn.startsWith('/device-link?');
   const error = params.get('error');
   const lan = import.meta.env.VITE_LAN_TEST_MODE === '1';
   if (user.data && !error) return <Navigate to={allowedReturn} replace />;
@@ -156,9 +157,9 @@ function LoginPage() {
     <BasicShell>
       <section className="login-panel">
         <img className="login-art" src={journal} width="1536" height="1024" alt="" />
-        <h1>続きは、あなたのページで。</h1>
-        {(allowedReturn.startsWith('/link-device/') || allowedReturn.startsWith('/device-link?')) && (
-          <p className="device-hint">連携したいアカウントでログインすると、確認コードの入力画面に戻ります。</p>
+        <h1>{linking ? '端末を連携するためにログイン' : 'wikimf にログイン'}</h1>
+        {linking && (
+          <p className="device-hint">ログインすると、確認コードの入力画面が開きます。</p>
         )}
         {lan ? (
           <a className="button login-button" href="/lan-login">検証ユーザーでログイン</a>

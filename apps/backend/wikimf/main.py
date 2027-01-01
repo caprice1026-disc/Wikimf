@@ -290,6 +290,11 @@ def create_app(database_url=None, mediawiki=None):
         return {"user_id":user.id,"device_id":device.id if device else None,"recording_epoch":user.recording_epoch,"collection_enabled":user.collection_enabled,
                 "deletion_markers":[{"article_id":m.article_id,"deleted_before":utc(m.deleted_before).isoformat()} for m in markers]}
 
+    # An Android poll can arrive just after the code expires. Only an approval
+    # completed on time can be redeemed during these last two polling intervals.
+    def exchange_deadline(link):
+        return utc(link.expires_at) + timedelta(seconds=10 if link.source == "android_reader" else 0)
+
     @app.post(PREFIX+"/device-links")
     def start_link(data: PairInput,request: Request,db=Depends(db_session)):
         throttle(request,"pair",10,300)
@@ -300,11 +305,15 @@ def create_app(database_url=None, mediawiki=None):
         db.add(link)
         db.commit()
         return {"link_id":link.id,"device_secret":secret,"user_code":user_code,"verification_url":dashboard+"/link-device/"+link.id,
-                "expires_at":utc(link.expires_at).isoformat(),"poll_interval_seconds":5}
+                "expires_at":utc(link.expires_at).isoformat(),"poll_interval_seconds":5,
+                "exchange_expires_at":exchange_deadline(link).isoformat()}
 
-    def get_link(db,link_id):
+    def get_link(db,link_id,*,exchange=False):
         link = db.scalar(select(DeviceLink).where(DeviceLink.id == str(link_id)).with_for_update())
-        if not link or utc(link.expires_at)<=now() or link.exchanged:
+        if not link or link.exchanged or link.attempts >= 5:
+            raise APIError("device_link_expired",410)
+        deadline = exchange_deadline(link) if exchange and link.user_id else utc(link.expires_at)
+        if deadline <= now():
             raise APIError("device_link_expired",410)
         return link
 
@@ -335,7 +344,7 @@ def create_app(database_url=None, mediawiki=None):
     @app.post(PREFIX+"/device-links/{link_id}/exchange")
     def exchange_link(link_id: UUID,data: PairExchange,request: Request,db=Depends(db_session)):
         throttle(request,"exchange",30)
-        link = get_link(db,link_id)
+        link = get_link(db,link_id,exchange=True)
         if not secrets.compare_digest(digest(data.device_secret),link.secret_hash):
             link.attempts += 1
             if link.attempts >= 5:

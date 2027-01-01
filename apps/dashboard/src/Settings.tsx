@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ApiError, mutate, setCsrfToken } from './api';
 import { useMutation, useResource } from './hooks';
-import { dateTime, sourceLabel } from './format';
+import { codeDeadline, dateTime, sourceLabel } from './format';
 import { ConfirmDialog, EmptyState, MutationNotice, PageHeader, Resource } from './components';
 import { Brand, ThemeButton } from './Shell';
 import { useAuth, useTimezone } from './auth';
@@ -201,7 +201,7 @@ export function AccountPage() {
           onConfirm={unlink}
         >
           <p><strong>{confirmation.details}</strong></p>
-          <p>拡張の「連携情報・表示名」または Android の「Account」と端末番号が一致するか確認してください。</p>
+          <p>拡張の「連携情報・表示名」または Android の「アカウント」と端末番号が一致するか確認してください。</p>
           <p>{deviceStatus(confirmation.device, timezone)}</p>
           <p>この端末のサーバー側の認証を無効にします。同期済みの読書履歴は残ります。</p>
           <p className="warning-note">
@@ -348,7 +348,7 @@ function PairingRequest({ data }: { data: DeviceLink }) {
 
   if (approved) {
     const nextStep = android
-      ? 'Android アプリに自動でログインします。アプリに戻ってください。'
+      ? 'Android アプリに自動でログインします。このページを閉じてアプリに戻ってください。'
       : 'Chrome 拡張を開き直すと、連携結果を確認できます。';
     return (
       <div className="panel pairing-approved" role="status">
@@ -381,15 +381,28 @@ function PairingRequest({ data }: { data: DeviceLink }) {
       }}
     >
       <h2>{data.display_name}</h2>
-      <p className="muted">確認コードは{dateTime(data.expires_at, 'Asia/Tokyo')}まで有効です（日本時間）。</p>
+      <p className="muted">{codeDeadline(data.expires_at)}</p>
+      <p>自分で連携を始めた端末だけを承認してください。</p>
+      {android && <p>クラウド記録がオンなら、承認後に読んだ記事や読書時間、本文を読んだ割合を同期します。</p>}
+      <details>
+        <summary>この端末に許可する操作</summary>
+        <ul>
+          {data.scopes.map((scope) => <li key={scope}>{scopes[scope] ?? scope}</li>)}
+        </ul>
+      </details>
       <label className="field">
         端末に表示された確認コード
         <input
           ref={input}
           value={code}
           onChange={(event) => {
-            setCode(event.target.value.trim().toUpperCase());
+            const value = event.target.value.trim().toUpperCase();
+            setCode(value);
             mutation.clear();
+            // Make room for the approval button after a full code is pasted on a phone.
+            if (code === '' && /^[0-9A-F]{8}$/.test(value) && window.matchMedia('(pointer: coarse)').matches) {
+              event.target.blur();
+            }
           }}
           disabled={expired || mutation.busy}
           autoComplete="one-time-code"
@@ -403,15 +416,8 @@ function PairingRequest({ data }: { data: DeviceLink }) {
         />
       </label>
       <p id="code-help" className="muted small">
-        0〜9とA〜Fの8文字です。自分で連携を始めた端末だけを承認してください。
+        0〜9とA〜Fの8文字です。
       </p>
-      {android && <p>承認すると、クラウド記録がオンのときに、この端末で読んだ記事や読書時間、本文を読んだ割合を同期します。</p>}
-      <details>
-        <summary>この端末に許可する操作</summary>
-        <ul>
-          {data.scopes.map((scope) => <li key={scope}>{scopes[scope] ?? scope}</li>)}
-        </ul>
-      </details>
       <MutationNotice value={mutation} />
       <button disabled={mutation.busy || expired || !/^[0-9A-F]{8}$/.test(code)}>
         この端末を承認する

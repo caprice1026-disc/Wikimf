@@ -11,7 +11,7 @@ from sqlalchemy import select
 from conftest import observation,send,web_headers
 from wikimf.articles import APIError,parse_article_url
 from wikimf.auth import digest,identify,issue_web_session,token
-from wikimf.db import Article,Device,Identity,ReadingEvent,ReadingInterval,ReadingSession,User,now
+from wikimf.db import Article,Device,DeviceLink,Identity,ReadingEvent,ReadingInterval,ReadingSession,User,now
 from wikimf.projection import infer,replay,stats,subtract,union
 
 
@@ -216,6 +216,27 @@ def test_pairing_once_scope_csrf(env):
     headers = {"Authorization":"Bearer "+access["token"]}
     assert client.get("/api/v1/me",headers=headers).json()["user_id"]==ids["user_id"]
     assert client.patch("/api/v1/me/privacy",headers=headers,json={"profile_public":True}).status_code==403
+
+
+@pytest.mark.parametrize("approved,seconds_after,attempts,status",[
+    (True,2,0,200),(True,12,0,410),(False,2,0,410),(True,2,5,410),
+])
+def test_android_final_poll_redeems_only_timely_approval(env,approved,seconds_after,attempts,status):
+    app,client,ids = env
+    grant = client.post("/api/v1/device-links",json={"source":"android_reader","display_name":"Phone"}).json()
+    path = "/api/v1/device-links/"+grant["link_id"]
+    approve = lambda: client.post(path+"/approve",headers=web_headers(ids),json={"user_code":grant["user_code"]})
+    if approved:
+        assert approve().status_code == 200
+    with app.state.sessions() as db:
+        link = db.get(DeviceLink,grant["link_id"])
+        link.expires_at = now()-timedelta(seconds=seconds_after)
+        link.attempts = attempts
+        db.commit()
+    assert approve().status_code == 410
+    assert client.get(path).status_code == 410
+    assert client.post(path+"/exchange",json={"device_secret":grant["device_secret"]}).status_code == status
+    assert client.post(path+"/exchange",json={"device_secret":grant["device_secret"]}).status_code == 410
 
 
 def test_time_only_unknown_schema_times_and_control(env):

@@ -486,7 +486,7 @@ async function checkLoginAndRedirects() {
   await page.locator('#sharing').getByText(/共通のユーザー ID/).waitFor();
   await page.locator('#delete').getByText(/共通アカウントとほかのサービスのデータは残ります/).waitFor();
   await page.goto(`${base}/app`);
-  await page.getByRole('heading', { name: '続きは、あなたのページで。' }).waitFor();
+  await page.getByRole('heading', { name: 'wikimf にログイン' }).waitFor();
   assert.equal(await policy.getAttribute('href'), '/privacy');
   await capture('login-desktop');
   const login = page.getByRole('link', { name: '共通アカウントでログイン', exact: true });
@@ -499,6 +499,7 @@ async function checkLoginAndRedirects() {
     authenticated = logged;
     const target = '/link-device/12345678-1234-4234-8234-123456789abc?source=android';
     await page.goto(`${base}/login?error=oauth_cancelled&returnTo=${encodeURIComponent(target)}`);
+    await page.getByRole('heading', { name: '端末を連携するためにログイン' }).waitFor();
     await page.getByRole('alert').filter({ hasText: 'ログインをキャンセルしました' }).waitFor();
     const retry = await login.getAttribute('href');
     assert.equal(new URL(retry, base).searchParams.get('return_to'), target);
@@ -1252,7 +1253,7 @@ async function checkReauthenticationAndPairing() {
   await page.getByRole('heading', { name: '端末の連携を承認しました。' }).waitFor();
   await page.getByText(/Chrome 拡張を開き直す/).waitFor();
   await page.goto(`${base}/link-device/phone`);
-  await page.getByText(/1月2日 00:05まで有効です（日本時間）/).waitFor();
+  await page.getByText('1月2日 00:05まで（日本時間）', { exact: true }).waitFor();
   await code.fill('A3F09B2C');
   await approve.click();
   await page.getByText(/Android アプリに自動でログイン/).waitFor();
@@ -1489,7 +1490,7 @@ async function checkHistoryAndAccountDeletion() {
   await page.getByRole('dialog').getByText(/共通アカウントは残ります/).waitFor();
   await page.getByLabel('削除の確認').fill('DELETE');
   await page.getByRole('dialog').getByRole('button', { name: '削除する', exact: true }).click();
-  await page.getByRole('heading', { name: '続きは、あなたのページで。' }).waitFor();
+  await page.getByRole('heading', { name: 'wikimf にログイン' }).waitFor();
   assert.equal(authenticated, false);
   await page.waitForLoadState('networkidle');
   authenticated = true;
@@ -1504,7 +1505,7 @@ async function checkHistoryAndAccountDeletion() {
     .getByRole('navigation', { name: 'モバイルナビゲーション' })
     .getByRole('link', { name: 'Library' })
     .click();
-  await page.getByRole('heading', { name: '続きは、あなたのページで。' }).waitFor();
+  await page.getByRole('heading', { name: 'wikimf にログイン' }).waitFor();
   assert.ok(page.url().includes('/login'));
 }
 

@@ -67,8 +67,8 @@ class Settings(context: Context) {
     var paused: Boolean
         get() = prefs.getBoolean("paused", false)
         set(value) { prefs.edit().putBoolean("paused", value).apply() }
-    // An older install may have opted out of uploads, or only paused new readings.
-    val recordingStopped: Boolean get() = paused || !cloudConsent
+    // A full queue or a legacy pause stops new readings only. Uploads may still run.
+    val recordingStopped: Boolean get() = !cloudConsent
     fun pauseRecording(device: LinkedDevice, stop: Boolean) = recordingLocked {
         if (device != device()) return@recordingLocked
         controlOrder.invalidate()
@@ -81,8 +81,9 @@ class Settings(context: Context) {
     var epoch: Int
         get() = prefs.getInt("epoch", 1)
         set(value) = recordingLocked { if (value != epoch) controlOrder.invalidate(); prefs.edit().putInt("epoch", value).apply() }
+    val controlKnown: Boolean get() = prefs.contains("server_enabled")
     var serverEnabled: Boolean
-        get() = prefs.getBoolean("server_enabled", true)
+        get() = prefs.getBoolean("server_enabled", false)
         set(value) = recordingLocked { if (value != serverEnabled) controlOrder.invalidate(); prefs.edit().putBoolean("server_enabled", value).apply() }
     fun deletionCutoff(articleId: String?): Long? = HistoryDeletion.cutoff(JSONArray(prefs.getString("deletion_markers", "[]")), articleId)
     internal fun deletionMarkers(): JSONArray = JSONArray(prefs.getString("deletion_markers", "[]"))
@@ -139,7 +140,7 @@ class Settings(context: Context) {
         val encrypted = encrypt(json)
         controlOrder.invalidate(bindingChanged = true)
         // Never inherit an earlier user's server setting. Wait for fresh recording control.
-        prefs.edit().remove("deletion_markers").putInt("epoch", epoch).putBoolean("server_enabled", false)
+        prefs.edit().remove("deletion_markers").putInt("epoch", epoch).remove("server_enabled")
             .putBoolean("cloud_consent", approved && !paused).apply()
         secure.edit().remove("login").putString("device", encrypted).commit()
         status = if (approved) "同期中" else "クラウド記録停止中"
@@ -221,6 +222,8 @@ class LocalStore(context: Context) : SQLiteOpenHelper(context, "wikimf.sqlite", 
     fun history(owner: String, kind: String, wiki: String): List<HistoryEntry> = readableDatabase.rawQuery("SELECT wiki,title,url,page_id FROM history WHERE owner=? AND kind=? ORDER BY (wiki=?) DESC,touched DESC", arrayOf(owner, kind, wiki)).use { cursor ->
         buildList { while (cursor.moveToNext()) add(HistoryEntry(cursor.getString(0), "", cursor.getString(1), if (cursor.isNull(3)) null else cursor.getLong(3), cursor.getString(2))) }
     }
+    fun hasHistory(owner: String): Boolean =
+        readableDatabase.rawQuery("SELECT 1 FROM history WHERE owner=? LIMIT 1", arrayOf(owner)).use { it.moveToFirst() }
     fun clearHistory(owner: String) { writableDatabase.delete("history", "owner=?", arrayOf(owner)) }
     fun removeHistory(owner: String, url: String) { writableDatabase.delete("history", "owner=? AND url=?", arrayOf(owner, url)) }
     fun enqueue(device: LinkedDevice, event: JSONObject, pendingUrl: String?): Boolean {

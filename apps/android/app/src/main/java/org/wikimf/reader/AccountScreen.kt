@@ -78,10 +78,19 @@ private fun LoginPanel(context: Context, settings: Settings, login: DeviceLogin,
             modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).heightIn(min = 48.dp)) {
             Text(if (login.starting) "確認コードを発行中…" else "ログインを始める")
         }
-        Text("Webでこの端末を承認すると、クラウド記録がオンのときに、読んだ記事や読書時間、本文を読んだ割合を同期します。",
+        Text("クラウド記録がオンなら、承認後に読んだ記事や読書時間、本文を読んだ割合を同期します。",
             style = MaterialTheme.typography.bodySmall)
     } else {
         var copied by remember(code) { mutableStateOf(false) }
+        var expired by remember(code) { mutableStateOf(false) }
+        LaunchedEffect(code) {
+            delay(code.expiresAt.toEpochMilli() - System.currentTimeMillis())
+            expired = true
+        }
+        if (expired) {
+            Text("承認結果を確認しています…")
+            return
+        }
         LaunchedEffect(copied) { if (copied) { delay(2500); copied = false } }
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -110,23 +119,25 @@ private fun LoginPanel(context: Context, settings: Settings, login: DeviceLogin,
 
 @Composable
 private fun SyncSummary(
-    saved: String, consent: Boolean, enabled: Boolean,
+    saved: String, consent: Boolean, enabled: Boolean, controlKnown: Boolean,
     counts: PendingCounts, quarantined: Int, retry: () -> Unit
 ) {
     val blocked = syncBlockReason(consent, enabled)
     val status = syncStatusMessage(saved, counts.current, quarantined, consent, enabled)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("同期状態: $status")
-        Text("現在の連携の未送信 ${counts.current}件・隔離 ${quarantined}件")
+        val checking = consent && !controlKnown
+        if (checking) {
+            Text(if (saved == "同期中") "Webの記録設定を確認しています…" else "Webの記録設定を確認できませんでした。接続後に再試行します。")
+        } else if (enabled || !consent || saved == CHECK_LINK) {
+            Text("同期状態: $status")
+        }
+        if (counts.current > 0 || quarantined > 0)
+            Text("未送信 ${counts.current}件・隔離 ${quarantined}件")
         if (quarantined > 0) {
             Text("隔離は送信できなかった記録の診断です。再送はしません。", style = MaterialTheme.typography.bodySmall)
         }
         previousSyncNote(saved, counts.current)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-        blocked?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-        // A cached server stop must never prevent checking for a later Web opt-in.
-        if (consent && !enabled) {
-            TextButton(onClick = retry) { Text("Web の許可を再確認して同期") }
-        } else if (blocked == null && counts.current > 0) {
+        if (blocked == null && counts.current > 0) {
             TextButton(onClick = retry) { Text("同期を再試行") }
         }
         counts.previousNote?.let { note ->
@@ -163,6 +174,8 @@ internal fun AccountScreen(
     val cloudConsent = settings.cloudConsent
     val savedStatus = settings.status
     val dashboard = settings.dashboardOrigin
+    val webOff = settings.controlKnown && !serverEnabled && savedStatus != CHECK_LINK
+    val hasHistory = remember(historyOwner, clearHistory) { store.hasHistory(historyOwner) }
     LaunchedEffect(device?.deviceId) {
         if (device != null) {
             stats = runCatching { Api(settings).request("/me/stats", device = device) }.onFailure {
@@ -184,6 +197,7 @@ internal fun AccountScreen(
                     if (savedStatus == RELINK_REQUIRED) Text(RELINK_REQUIRED, color = MaterialTheme.colorScheme.error)
                     LoginPanel(context, settings, login, openBrowser)
                 }
+                if (login.code != null || login.starting) return@LazyColumn
             } else {
                 item {
                     Text(device.displayName, style = MaterialTheme.typography.titleLarge)
@@ -201,15 +215,24 @@ internal fun AccountScreen(
                 if (settings.needsHistoryChoice(historyOwner)) {
                     Text("履歴の保存は利用者ごとに選べます。以前の履歴は残っています。")
                 }
-                val who = if (device == null) "ゲスト" else "ログイン中の利用者"
-                Text("${who}として開いた記事をこの端末だけに保存します。検索語は保存しません。",
+                Text(if (device == null) "ゲストで開いた記事をこの端末だけに保存します。検索語は保存しません。"
+                    else "このアカウントで開いた記事を端末に保存します。検索語は保存しません。",
                     style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = { clearHistory = true }) { Text("端末内の記事履歴をすべて消去") }
+                if (hasHistory) TextButton(onClick = { clearHistory = true }) { Text("端末内の記事履歴をすべて消去") }
             }
             if (device != null) {
                 item { HorizontalDivider() }
                 item {
                     Text("クラウドの読書記録", style = MaterialTheme.typography.titleMedium)
+                    if (webOff) {
+                        Text("Webでクラウド記録がオフになっています。")
+                        if (dashboard != null) Button(onClick = { openBrowser(DashboardUrls.privacy(dashboard)) },
+                            modifier = Modifier.padding(top = 8.dp).heightIn(min = 48.dp)) {
+                            Text("Webで記録の設定を開く")
+                        }
+                    }
+                }
+                if (!webOff || !cloudConsent || counts.current > 0) item {
                     Preference("この端末で記録と同期を一時停止", settings.recordingStopped) { stop ->
                         settings.pauseRecording(device, stop)
                         if (!stop) SyncEngine.schedule(context)
@@ -220,9 +243,15 @@ internal fun AccountScreen(
                         !cloudConsent -> "再開すると、Webの設定に従って未送信の記録も同期します。"
                         else -> "一時停止中も、この端末の記事履歴は上の設定に従って保存します。"
                     }, style = MaterialTheme.typography.bodySmall)
+                    if (settings.paused && cloudConsent) {
+                        TextButton(onClick = {
+                            settings.pauseRecording(device, false)
+                            changed()
+                        }) { Text("新しい記録を再開") }
+                    }
                 }
-                item {
-                    SyncSummary(savedStatus, cloudConsent, serverEnabled, counts, quarantined) {
+                if (!webOff || !cloudConsent || counts.current + counts.previous + quarantined > 0) item {
+                    SyncSummary(savedStatus, cloudConsent, serverEnabled, settings.controlKnown, counts, quarantined) {
                         SyncEngine.schedule(context)
                         changed()
                     }
@@ -231,20 +260,16 @@ internal fun AccountScreen(
                     Text("未送信の件数や設定などの状態が変わりました。確認してから、もう一度操作してください。",
                         color = MaterialTheme.colorScheme.error)
                 }
-                if (!cloudConsent || !serverEnabled) item {
-                    if (counts.current + counts.previous + quarantined == 0) {
-                        Text("破棄する未送信記録・隔離診断はありません", style = MaterialTheme.typography.bodySmall)
-                    } else {
-                        TextButton(onClick = {
-                            discardChanged = false
-                            pendingDiscard = PendingDiscardConfirmation(
-                                device.deviceId, store.pendingDiscardSnapshot(device.userId), counts.previous
-                            )
-                        }) { Text("全連携分の未送信記録を破棄", color = MaterialTheme.colorScheme.error) }
-                    }
+                if ((!cloudConsent || !serverEnabled) && counts.current + counts.previous + quarantined > 0) item {
+                    TextButton(onClick = {
+                        discardChanged = false
+                        pendingDiscard = PendingDiscardConfirmation(
+                            device.deviceId, store.pendingDiscardSnapshot(device.userId), counts.previous
+                        )
+                    }) { Text("全連携分の未送信記録を破棄", color = MaterialTheme.colorScheme.error) }
                 }
                 if (dashboard != null) item {
-                    TextButton(onClick = { openBrowser(DashboardUrls.privacy(dashboard)) }) {
+                    if (!webOff) TextButton(onClick = { openBrowser(DashboardUrls.privacy(dashboard)) }) {
                         Text("記録と公開範囲の設定を開く")
                     }
                     OutlinedButton(onClick = { openBrowser(DashboardUrls.overview(dashboard)) }) {

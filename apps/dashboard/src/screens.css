@@ -898,6 +898,11 @@ progress::-moz-progress-bar {
 .pairing-approved p {
   margin-top: 0.875rem;
 }
+.pairing-form summary {
+  cursor: pointer;
+  padding-block: 0.625rem;
+  color: var(--accent);
+}
 .pairing-form ul {
   margin-block: 0.375rem;
   padding-inline-start: 1.5rem;

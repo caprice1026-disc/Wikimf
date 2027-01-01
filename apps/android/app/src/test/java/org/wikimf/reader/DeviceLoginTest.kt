@@ -10,9 +10,16 @@ import java.time.Instant
 
 class DeviceLoginTest {
     @Test fun deadlineUsesJapanTimeIncludingMidnightAndFractionalSeconds() {
-        fun deadline(value: String) = LoginCode("0123ABCD", "", Instant.parse(value)).deadline
+        fun deadline(value: String) = LoginCode("id", "0123ABCD", "", Instant.parse(value)).deadline
         assertEquals("1月1日 23:35", deadline("2027-01-01T14:35:34.009317+00:00"))
         assertEquals("1月2日 00:05", deadline("2027-01-01T15:05:00Z"))
+    }
+
+    @Test fun restoredLoginChecksImmediatelyEvenInLastThreeSeconds() = runBlocking {
+        var clock = 0L
+        val result = JSONObject()
+        assertSame(result, awaitApproval(Instant.ofEpochSecond(3), 5, { clock }, { clock += it }, {}, restored = true) { result })
+        assertEquals(0L, clock)
     }
 
     @Test fun exchangeRetriesOnlyUntilApprovedAndHonorsServerDelays() = runBlocking {

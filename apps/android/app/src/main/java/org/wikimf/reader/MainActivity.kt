@@ -83,7 +83,11 @@ class MainActivity : ComponentActivity() {
         savedWebView = savedInstanceState?.getBundle("reader")
         setContent { MaterialTheme(colorScheme = ReaderColors) { App() } }
     }
-    override fun onResume() { super.onResume(); foreground = true; if (::reader.isInitialized) { reader.webView?.onResume(); reader.activeChanged() }; SyncEngine.schedule(applicationContext) }
+    override fun onResume() {
+        super.onResume()
+        foreground = true
+        if (::reader.isInitialized) { reader.webView?.onResume(); reader.activeChanged() }
+    }
     override fun onPause() { foreground = false; if (::reader.isInitialized) { reader.activeChanged(); reader.webView?.onPause() }; super.onPause() }
     override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); focused = hasFocus; if (::reader.isInitialized) reader.activeChanged() }
     override fun onSaveInstanceState(outState: Bundle) { if (::reader.isInitialized) reader.webView?.let { val state = Bundle(); it.saveState(state); outState.putBundle("reader", state) }; super.onSaveInstanceState(outState) }
@@ -105,6 +109,14 @@ class MainActivity : ComponentActivity() {
         val device = remember(tick) { settings.device() }
         val owner = device?.userId ?: "guest"
         val dashboard = settings.dashboardOrigin
+        LaunchedEffect(device?.deviceId, foreground) {
+            if (foreground && device != null) {
+                // Returning from Web settings must also pick up a new opt-in when
+                // WorkManager is waiting for connectivity or a previous retry.
+                if (settings.serverEnabled || !SyncEngine(applicationContext).sync())
+                    SyncEngine.schedule(applicationContext)
+            }
+        }
         LaunchedEffect(settings.apiUrl, foreground) { if (foreground) { Api(settings).refreshDashboardOrigin(); tick++ } }
         val controller = remember {
             ReaderController(this, settings, store, scope,
@@ -592,6 +604,7 @@ internal class ReaderController(
         if (bridgeEnabled) recordingNotice = when {
             queueFull -> "未送信の記録が上限に達したため、新しい記録を停止しました。"
             enabled -> ""
+            settings.cloudConsent && !settings.controlKnown -> "Webの記録設定を確認しています…"
             else -> recordingStatusMessage(settings.device() != null, settings.cloudConsent, settings.serverEnabled, settings.paused)
         }
     }

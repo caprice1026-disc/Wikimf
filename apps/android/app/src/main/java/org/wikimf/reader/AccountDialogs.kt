@@ -48,7 +48,8 @@ internal fun UnlinkDialog(
     val scope = rememberCoroutineScope()
     val revision by SyncUiUpdates.changes.collectAsState()
     val counts = remember(revision, device.deviceId) { store.pendingCounts(device) }
-    val blocked = syncBlockReason(settings.cloudConsent, settings.serverEnabled)
+    val blocked = if (settings.cloudConsent && !settings.controlKnown) "Webの記録設定を確認中です。"
+        else syncBlockReason(settings.cloudConsent, settings.serverEnabled)
     var busy by remember { mutableStateOf(false) }
     var discard by remember { mutableStateOf<PendingDiscardSnapshot?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }

@@ -44,7 +44,7 @@ class EmulatorQaPreparationTest {
             api.refreshDashboardOrigin()
             resultFile.writeText(JSONObject().put("user_id", device.userId).put("device_id", device.deviceId).put("recording_epoch", settings.epoch).put("passed", true).toString())
             InstrumentationRegistry.getInstrumentation().sendStatus(0, Bundle().apply { putString("qa_result", resultFile.readText()) })
-            // Leave the temporary linkage in place; consent must be enabled through the actual Account UI.
+            // Keep uploads paused until the tester resumes recording in the app.
         } finally { codeFile.delete() }
     }
 }

@@ -18,6 +18,16 @@ export function dateTime(value: string | null | undefined, timezone: string, sho
   }).format(date);
 }
 
+export function codeDeadline(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '有効期限を確認できません';
+  const time = new Intl.DateTimeFormat('ja-JP', {
+    timeZone: 'Asia/Tokyo', month: 'long', day: 'numeric',
+    hourCycle: 'h23', hour: '2-digit', minute: '2-digit',
+  }).format(date);
+  return `${time}まで（日本時間）`;
+}
+
 export const sourceLabel = (source: string) =>
   source === 'android_reader' ? 'Android' : source === 'chrome_extension' ? 'Chrome' : '計測元なし';
 export function validTimezone(value: string | null, fallback: string) {
