@@ -7,7 +7,7 @@ class SyncUiTest {
     @Test fun previousDeviceEventsAreSeparateFromCurrentSyncStatus() {
         val counts = PendingCounts(current = 0, previous = 1)
         assertTrue(counts.previousNote!!.contains("未送信 1件"))
-        assertTrue(counts.previousNote!!.contains("送信不可"))
+        assertTrue(counts.previousNote!!.contains("再送できません"))
         assertNull(PendingCounts(1, 0).previousNote)
         assertEquals("前回の同期完了", syncStatusMessage("前回の同期完了", counts.current))
         assertFalse(syncStatusMessage("再送を待っています", counts.current).contains("待っ"))
@@ -26,15 +26,15 @@ class SyncUiTest {
     }
     @Test fun currentUnsentQueueTakesPriorityOverPreviousSuccess() {
         for (saved in listOf("前回の同期完了", "同期済み0件・隔離0件")) {
-            assertEquals("未送信の記録があります（同期待ち）", syncStatusMessage(saved, queued=6))
-            assertEquals("前回の同期は完了しています。現在の未送信記録はまだ同期されていません。", previousSyncNote(saved,6))
+            assertEquals("次の同期を待っています", syncStatusMessage(saved, queued=6))
+            assertEquals("前回の同期後に追加された記録です。", previousSyncNote(saved,6))
         }
         assertEquals("前回の同期完了", syncStatusMessage("前回の同期完了",queued=0))
         assertNull(previousSyncNote("前回の同期完了",0))
     }
     @Test fun stoppedRecordingAndCurrentFailuresRemainVisibleWithQueuedEvents() {
-        assertEquals("クラウド記録停止中（未送信を端末で保持）",syncStatusMessage("前回の同期完了",6,cloudConsent=false))
-        assertEquals("クラウド記録停止中（未送信を端末で保持）",syncStatusMessage("前回の同期完了",6,serverEnabled=false))
+        assertEquals("記録を停止中です。未送信の記録は端末に残ります。",syncStatusMessage("前回の同期完了",6,cloudConsent=false))
+        assertEquals("記録を停止中です。未送信の記録は端末に残ります。",syncStatusMessage("前回の同期完了",6,serverEnabled=false))
         val failure=syncFailureMessage(ApiFailure(503,"wikipedia_unavailable"))
         assertEquals(failure,syncStatusMessage(failure,6))
         assertNull(previousSyncNote(failure,6))
@@ -42,8 +42,8 @@ class SyncUiTest {
         assertEquals("端末連携を確認してください",syncStatusMessage("端末連携を確認してください",6))
     }
     @Test fun remainingQuarantineIsVisibleAfterUnsentEventsDrain() {
-        assertEquals("未送信の記録があります（同期待ち）",syncStatusMessage("前回の同期完了",1,2))
-        assertEquals("隔離された記録があります",syncStatusMessage("前回の同期完了",0,2))
+        assertEquals("次の同期を待っています",syncStatusMessage("前回の同期完了",1,2))
+        assertEquals("送信できなかった記録があります",syncStatusMessage("前回の同期完了",0,2))
     }
     @Test fun readerGuidanceDistinguishesLinkConsentCollectionAndExplicitPause() {
         for (linked in listOf(false,true)) for (consent in listOf(false,true)) for (collection in listOf(false,true)) {
@@ -70,7 +70,7 @@ class SyncUiTest {
     @Test fun legacySavedCountsNeverCompeteWithLiveCounts() {
         assertEquals("前回の同期結果", syncStatusMessage("未送信0件・隔離0件"))
         assertEquals("クラウド記録停止中", syncStatusMessage("クラウド記録停止中・未送信2件を端末で保持"))
-        assertEquals("隔離された記録があります", syncStatusMessage("隔離された記録 2件"))
+        assertEquals("送信できなかった記録があります", syncStatusMessage("隔離された記録 2件"))
         assertEquals("同期保留（再試行可能）", syncStatusMessage("同期保留・2件（再試行可能）"))
         assertEquals("端末連携を確認してください", syncStatusMessage("端末連携を確認してください"))
     }

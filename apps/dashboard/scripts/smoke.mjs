@@ -379,7 +379,7 @@ async function capture(name, fullPage = true) {
 async function checkSavingAcrossSettings() {
   const tabs = page.getByRole('navigation', { name: '設定の切り替え' });
   const zone = page.getByLabel('タイムゾーン');
-  await tabs.getByRole('link', { name: 'Privacy & data' }).click();
+  await tabs.getByRole('link', { name: '記録と公開設定' }).click();
   await zone.selectOption('UTC');
   pendingPrivacyPatch = Promise.withResolvers();
   try {
@@ -388,9 +388,9 @@ async function checkSavingAcrossSettings() {
     );
     await page.getByRole('button', { name: '設定を保存', exact: true }).click();
     await posted;
-    await tabs.getByRole('link', { name: 'Account', exact: true }).click();
+    await tabs.getByRole('link', { name: 'アカウント', exact: true }).click();
     await page.getByText(displayName, { exact: true }).waitFor();
-    await tabs.getByRole('link', { name: 'Privacy & data' }).click();
+    await tabs.getByRole('link', { name: '記録と公開設定' }).click();
     await zone.waitFor();
     assert.equal(await zone.isDisabled(), true);
     assert.equal(await page.getByRole('switch', { name: /公開プロフィール/ }).isDisabled(), true);
@@ -406,7 +406,7 @@ async function checkSavingAcrossSettings() {
   await page.getByRole('button', { name: '設定を保存', exact: true }).click();
   await page.getByText('プライバシー設定を保存しました。').waitFor();
   assert.deepEqual(mutations.at(-1).body, { timezone: 'Asia/Tokyo' });
-  await tabs.getByRole('link', { name: 'Account', exact: true }).click();
+  await tabs.getByRole('link', { name: 'アカウント', exact: true }).click();
   await page.getByText(displayName, { exact: true }).waitFor();
 }
 
@@ -453,7 +453,7 @@ async function checkEmptyJournal() {
   await page.getByRole('heading', { name: '自動計測した読書活動はまだありません。' }).waitFor();
   assert.equal(await empty.count(), 0);
   assert.equal(await page.locator('.stat-rail dd').first().textContent(), '1記事');
-  await page.getByRole('link', { name: 'Library を見る' }).click();
+  await page.getByRole('link', { name: '本棚を見る' }).click();
   await page.locator('.library-row').getByText('手動設定').waitFor();
   await page.getByRole('searchbox').fill('記事のない検索語');
   await page.getByRole('button', { name: '検索', exact: true }).click();
@@ -482,7 +482,7 @@ async function checkLoginAndRedirects() {
   await policy.click();
   await page.getByRole('heading', { name: 'プライバシーポリシー', level: 1 }).waitFor();
   assert.equal(new URL(page.url()).pathname, '/privacy');
-  assert.ok(await page.locator('#delete').getByRole('link', { name: 'Privacy & data' }).isVisible());
+  assert.ok(await page.locator('#delete').getByRole('link', { name: '記録と公開設定' }).isVisible());
   await page.locator('#sharing').getByText(/共通のユーザー ID/).waitFor();
   await page.locator('#delete').getByText(/共通アカウントとほかのサービスのデータは残ります/).waitFor();
   await page.goto(`${base}/app`);
@@ -528,7 +528,7 @@ async function checkLoginAndRedirects() {
 async function checkOverviewAndSearch() {
   authenticated = true;
   await page.goto(`${base}/app`);
-  await page.getByRole('heading', { name: 'Reading journal', exact: true }).waitFor();
+  await page.getByRole('heading', { name: '読書のまとめ', exact: true }).waitFor();
   await page.locator('.profile-name').filter({ hasText: 'Reader fixture' }).waitFor();
   await page.getByRole('link', { name: article.title }).waitFor();
   await page.locator('.daily-column').last().waitFor();
@@ -581,7 +581,7 @@ async function checkOverviewAndSearch() {
   assert.equal(await page.getByLabel('開始日').inputValue(), date);
   assert.equal(await page.getByLabel('終了日').inputValue(), date);
   await page.goBack();
-  const quickSearch = page.getByRole('searchbox', { name: 'ライブラリを検索' });
+  const quickSearch = page.getByRole('searchbox', { name: '本棚を検索' });
   await quickSearch.fill('  量子  ');
   await quickSearch.press('Enter');
   await page.waitForURL(/\/app\/library\?query=/);
@@ -596,7 +596,7 @@ async function checkOverviewAndSearch() {
 
 async function checkAchievementsAndRoutes() {
   await page.goto(`${base}/app/achievements`);
-  await page.getByRole('heading', { name: 'Achievements', exact: true }).waitFor();
+  await page.getByRole('heading', { name: '称号', exact: true }).waitFor();
   const readingGoal = page
     .locator('.achievement')
     .filter({ has: page.getByRole('heading', { name: '継続した読書', exact: true }) });
@@ -621,11 +621,11 @@ async function checkAchievementsAndRoutes() {
   assert.equal(await page.getByText(/次の称号まで/).count(), 0);
   allEarned = false;
   for (const [path, title, name] of [
-    ['activity', 'Activity', 'activity'],
-    ['stats', 'Statistics', 'stats'],
-    ['achievements', 'Achievements', 'achievements'],
-    ['settings', 'Your space', 'more'],
-    ['settings/account', 'Account & devices', 'account'],
+    ['activity', '読書履歴', 'activity'],
+    ['stats', '読書統計', 'stats'],
+    ['achievements', '称号', 'achievements'],
+    ['settings', 'その他', 'more'],
+    ['settings/account', 'アカウントと端末', 'account'],
   ]) {
     await page.goto(`${base}/app/${path}`);
     await page.getByRole('heading', { name: title, exact: true }).waitFor();
@@ -1030,8 +1030,8 @@ async function checkInterruptedPrivacy() {
       assert.equal(await page.locator('.privacy-form .error-notice').count(), 0);
       assert.ok(await record.isDisabled(), 'do not mix unrelated changes into a retry');
       await publish.uncheck();
-      await tabs.getByRole('link', { name: 'Account' }).click();
-      await tabs.getByRole('link', { name: 'Privacy & data' }).click();
+      await tabs.getByRole('link', { name: 'アカウント' }).click();
+      await tabs.getByRole('link', { name: '記録と公開設定' }).click();
       await verify.waitFor();
       assert.equal(await publish.isChecked(), false);
       assert.equal(await submit.innerText(), '非公開にして保存');
@@ -1252,12 +1252,30 @@ async function checkReauthenticationAndPairing() {
   await code.press('Enter');
   await page.getByRole('heading', { name: '端末の連携を承認しました。' }).waitFor();
   await page.getByText(/Chrome 拡張を開き直す/).waitFor();
+  const originalViewport = page.viewportSize();
+  await page.setViewportSize({ width: 320, height: 640 });
   await page.goto(`${base}/link-device/phone`);
   await page.getByText('1月2日 00:05まで（日本時間）', { exact: true }).waitFor();
+  const account = page.locator('.pairing-account');
+  await account.getByText(displayName, { exact: true }).waitFor();
+  assert.ok(await account.evaluate((node) =>
+    node.querySelector('strong').getBoundingClientRect().top >= node.querySelector('span').getBoundingClientRect().bottom - 1
+  ));
+  assert.ok(await code.evaluate((node) => node.getBoundingClientRect().bottom <= innerHeight),
+    'The whole input fits on a small phone without scrolling');
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.getByRole('button', { name: '別のアカウントでログイン' }).click();
+  await page.getByRole('heading', { name: '端末を連携するためにログイン' }).waitFor();
+  assert.equal(authenticated, false);
+  assert.equal(mutations.at(-1).path, '/auth/logout');
+  assert.equal(new URL(page.url()).searchParams.get('returnTo'), '/link-device/phone');
+  authenticated = true;
+  await page.goto(`${base}/link-device/phone`);
   await code.fill('A3F09B2C');
   await approve.click();
   await page.getByText(/Android アプリに自動でログイン/).waitFor();
   assert.equal(await page.getByText(/「連携を確認」/).count(), 0);
+  await page.setViewportSize(originalViewport);
   await page.goto(`${base}/link-device/expired`);
   await code.fill('A3F09B2C');
   await approve.click();
@@ -1383,7 +1401,7 @@ async function checkPartialErrorRetry() {
   failActivities = true;
   await page.goto(`${base}/app`);
   await page.getByRole('alert').waitFor();
-  await page.getByRole('heading', { name: 'Last 7 days' }).waitFor();
+  await page.getByRole('heading', { name: '直近7日間' }).waitFor();
   await capture('partial-error-desktop');
   failActivities = false;
   await page.getByRole('button', { name: '再試行', exact: true }).click();
@@ -1437,7 +1455,7 @@ async function checkCompactLayouts() {
   await page.getByRole('button', { name: 'ダークモードに切り替え' }).click();
   await capture('overview-dark-phone');
   await page.getByRole('button', { name: 'ライトモードに切り替え' }).click();
-  await page.getByRole('link', { name: 'ライブラリを検索' }).click();
+  await page.getByRole('link', { name: '本棚を検索' }).click();
   await page.locator('#library-search:focus').waitFor();
   assert.equal(await page.locator('#library-search').getAttribute('autocomplete'), 'off');
   for (const input of await page.locator('.filter-bar input, .filter-bar select').all()) {
@@ -1462,7 +1480,7 @@ async function checkCompactLayouts() {
 
 async function checkHistoryAndAccountDeletion() {
   await page.goto(`${base}/app/settings/privacy`);
-  await page.getByRole('heading', { name: 'Visibility', exact: true }).waitFor();
+  await page.getByRole('heading', { name: '公開範囲', exact: true }).waitFor();
   await page.waitForLoadState('networkidle');
   await capture('privacy-phone');
   await page.getByRole('button', { name: '履歴をすべて削除', exact: true }).click();
@@ -1495,7 +1513,7 @@ async function checkHistoryAndAccountDeletion() {
   await page.waitForLoadState('networkidle');
   authenticated = true;
   await page.goto(`${base}/app`);
-  await page.getByRole('heading', { name: 'Reading journal', exact: true }).waitFor();
+  await page.getByRole('heading', { name: '読書のまとめ', exact: true }).waitFor();
   await page.locator('.profile-name').filter({ hasText: 'Reader fixture' }).waitFor();
   // Expire the session on the Library request, after all overview requests have settled.
   await page.getByRole('heading', { name: 'まだ読書記録がありません。' }).waitFor();
@@ -1503,7 +1521,7 @@ async function checkHistoryAndAccountDeletion() {
   authenticated = false;
   await page
     .getByRole('navigation', { name: 'モバイルナビゲーション' })
-    .getByRole('link', { name: 'Library' })
+    .getByRole('link', { name: '本棚' })
     .click();
   await page.getByRole('heading', { name: 'wikimf にログイン' }).waitFor();
   assert.ok(page.url().includes('/login'));

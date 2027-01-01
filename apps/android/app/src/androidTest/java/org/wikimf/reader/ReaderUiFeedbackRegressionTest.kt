@@ -20,7 +20,8 @@ class ReaderUiFeedbackRegressionTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private fun matchingText(node: AccessibilityNodeInfo, text: String): List<AccessibilityNodeInfo> {
         val matches = mutableListOf<AccessibilityNodeInfo>()
-        if (node.isVisibleToUser && node.text?.toString()?.contains(text) == true) matches += node
+        if (node.isVisibleToUser && (node.text?.toString()?.contains(text) == true ||
+                node.contentDescription?.toString() == text)) matches += node
         for (i in 0 until node.childCount) node.getChild(i)?.let { matches += matchingText(it, text) }
         return matches
     }
@@ -47,7 +48,7 @@ class ReaderUiFeedbackRegressionTest {
         val target="https://example.org/help?language=ja"
         fun render()=instrumentation.runOnMainSync { activity.setContent { MaterialTheme { ExternalLinkDialog(target,onOpen={result.set(it)},onCancel={result.set("cancelled")}) } } }
         try {
-            render();awaitText("リンク先: example.org");awaitText(target);awaitText("Readerの対象外");awaitText("アプリ切り替え");awaitText("一時停止")
+            render();awaitText("リンク先: example.org");awaitText(target);awaitText("アプリ内で開けない");awaitText("アプリ切り替え");awaitText("一時停止")
             click("キャンセル");assertEquals("cancelled",result.get())
             result.set(null);render();click("ブラウザで開く");assertEquals(target,result.get())
         } finally { instrumentation.runOnMainSync { activity.finish() } }
@@ -87,10 +88,10 @@ class ReaderUiFeedbackRegressionTest {
                 view.stopLoading();view.loadUrl("https://en.wikipedia.org/wiki/Earth")
             }
             await { currentUrl()=="https://en.wikipedia.org/wiki/Earth" }
-            click("メニュー");click("Wikipediaホームへ")
+            click("メニュー");click("Wikipediaのホームへ")
             await { currentUrl()=="https://en.wikipedia.org/wiki/Main_Page" }
             val canBack=AtomicReference<Boolean>();instrumentation.runOnMainSync { canBack.set(view.canGoBack()) };assertTrue(canBack.get())
-            click("← 戻る");await { currentUrl()=="https://en.wikipedia.org/wiki/Earth" }
+            click("戻る");await { currentUrl()=="https://en.wikipedia.org/wiki/Earth" }
             assertEquals(consent,settings.cloudConsent);assertEquals(paused,settings.paused);assertEquals(language,settings.language)
         } finally { instrumentation.runOnMainSync { activity.finish() } }
     }

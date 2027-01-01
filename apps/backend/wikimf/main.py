@@ -290,11 +290,6 @@ def create_app(database_url=None, mediawiki=None):
         return {"user_id":user.id,"device_id":device.id if device else None,"recording_epoch":user.recording_epoch,"collection_enabled":user.collection_enabled,
                 "deletion_markers":[{"article_id":m.article_id,"deleted_before":utc(m.deleted_before).isoformat()} for m in markers]}
 
-    # An Android poll can arrive just after the code expires. Only an approval
-    # completed on time can be redeemed during these last two polling intervals.
-    def exchange_deadline(link):
-        return utc(link.expires_at) + timedelta(seconds=10 if link.source == "android_reader" else 0)
-
     @app.post(PREFIX+"/device-links")
     def start_link(data: PairInput,request: Request,db=Depends(db_session)):
         throttle(request,"pair",10,300)
@@ -306,21 +301,20 @@ def create_app(database_url=None, mediawiki=None):
         db.commit()
         return {"link_id":link.id,"device_secret":secret,"user_code":user_code,"verification_url":dashboard+"/link-device/"+link.id,
                 "expires_at":utc(link.expires_at).isoformat(),"poll_interval_seconds":5,
-                "exchange_expires_at":exchange_deadline(link).isoformat()}
+                "exchange_expires_at":link.exchange_deadline.isoformat()}
 
     def get_link(db,link_id,*,exchange=False):
         link = db.scalar(select(DeviceLink).where(DeviceLink.id == str(link_id)).with_for_update())
-        if not link or link.exchanged or link.attempts >= 5:
-            raise APIError("device_link_expired",410)
-        deadline = exchange_deadline(link) if exchange and link.user_id else utc(link.expires_at)
-        if deadline <= now():
+        if not link or link.expired(now(),exchange=exchange):
             raise APIError("device_link_expired",410)
         return link
 
     @app.get(PREFIX+"/device-links/{link_id}")
     def view_link(link_id: UUID,request: Request,db=Depends(db_session)):
-        authenticate(request,db,web_only=True)
+        user,_,_ = authenticate(request,db,web_only=True)
         link = get_link(db,link_id)
+        if link.user_id and link.user_id != user.id:
+            raise APIError("device_link_already_approved",409)
         return {"link_id":link.id,"display_name":link.display_name,"source":link.source,
                 "scopes":["reading:write","reading:read","profile:read"],"expires_at":utc(link.expires_at).isoformat(),"approved":link.user_id is not None}
 

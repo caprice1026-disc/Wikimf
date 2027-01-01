@@ -108,6 +108,8 @@ def main():
             counts = {}
             for model,cond in [(DeviceLink,DeviceLink.expires_at<t),(WebSession,WebSession.expires_at<t)]:
                 rows = list(db.scalars(select(model).where(cond)))
+                if model is DeviceLink:
+                    rows = [link for link in rows if link.expired(t,exchange=True)]
                 counts[model.__tablename__] = len(rows)
                 if args.apply:
                     for row in rows:

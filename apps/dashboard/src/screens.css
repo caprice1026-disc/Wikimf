@@ -898,7 +898,8 @@ progress::-moz-progress-bar {
 .pairing-approved p {
   margin-top: 0.875rem;
 }
-.pairing-form summary {
+.pairing-form summary,
+.quiet-note summary {
   cursor: pointer;
   padding-block: 0.625rem;
   color: var(--accent);
@@ -911,16 +912,36 @@ progress::-moz-progress-bar {
   letter-spacing: 0.12em;
   font: 600 1.125rem/1.5 ui-monospace, monospace;
 }
-.pairing-form button {
+.pairing-account {
+  margin-block: 0.75rem;
+}
+.pairing-account strong {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.pairing-account .text-button {
+  min-height: 44px;
+  padding-inline: 0;
+  font-size: 0.9375rem;
+}
+.pairing-form > button {
   width: 100%;
   margin-top: 1.25rem;
   min-height: 48px;
 }
 .pairing-page .field {
-  margin: 1.25rem 0 0.75rem;
+  margin: 0.625rem 0 0.5rem;
 }
 .pairing-page .page-header h1 {
   font-size: 1.875rem;
+}
+@media (max-width: 26rem) {
+  .pairing-page { padding-top: 0.625rem; }
+  .pairing-header,
+  .pairing-page .page-header { margin-bottom: 0.625rem; }
+  .pairing-account { margin-block: 0.5rem; }
+  .pairing-form > p:not(.muted),
+  .pairing-form > button { margin-top: 0.5rem; }
 }
 .pairing-approved > span {
   font-size: 2.25rem;

@@ -43,7 +43,7 @@ private fun AccountStats(value: JSONObject) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
             val completed = library.getJSONObject("state_counts").getLong("completed")
             val minutes = activity.getLong("active_ms") / 60_000
-            Text("読んだ記事 ${library.getLong("qualified_article_count")}件　読了 ${completed}件",
+            Text("自動で記録した記事 ${library.getLong("qualified_article_count")}件　読了 ${completed}件",
                 style = MaterialTheme.typography.bodyMedium)
             Text("読書時間 ${minutes}分　読んだ文字数 約${activity.getLong("estimated_unique_read_chars")}字",
                 style = MaterialTheme.typography.bodySmall)
@@ -72,7 +72,7 @@ private fun LoginPanel(context: Context, settings: Settings, login: DeviceLogin,
                 singleLine = true, modifier = Modifier.fillMaxWidth())
             Text("PCで発行したトークンを使ってWebでログインしてください。")
         } else {
-            Text("ログインしなくても記事を読んだり、検索したりできます。")
+            Text("ログインしなくても記事を検索して読めます。")
         }
         Button(enabled = !login.starting, onClick = { login.start(address) },
             modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).heightIn(min = 48.dp)) {
@@ -129,12 +129,12 @@ private fun SyncSummary(
         if (checking) {
             Text(if (saved == "同期中") "Webの記録設定を確認しています…" else "Webの記録設定を確認できませんでした。接続後に再試行します。")
         } else if (enabled || !consent || saved == CHECK_LINK) {
-            Text("同期状態: $status")
+            Text(status)
         }
         if (counts.current > 0 || quarantined > 0)
-            Text("未送信 ${counts.current}件・隔離 ${quarantined}件")
+            Text("未送信 ${counts.current}件・エラー情報 ${quarantined}件")
         if (quarantined > 0) {
-            Text("隔離は送信できなかった記録の診断です。再送はしません。", style = MaterialTheme.typography.bodySmall)
+            Text("送信できなかった記録はエラー情報だけが残ります。再送はできません。", style = MaterialTheme.typography.bodySmall)
         }
         previousSyncNote(saved, counts.current)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         if (blocked == null && counts.current > 0) {
@@ -145,10 +145,10 @@ private fun SyncSummary(
                 Column(Modifier.padding(12.dp)) {
                     Text(note, style = MaterialTheme.typography.titleSmall)
                     if (counts.current > 0) {
-                        Text("現在の未送信も破棄の対象です。必要な分は先に同期し、残り0件を確認してください。",
+                        Text("今回ログインしてからの記録も削除の対象です。必要な記録は先に同期してください。",
                             style = MaterialTheme.typography.bodySmall)
                     }
-                    if (blocked == null) Text("未送信の記録を破棄するには、この端末で記録と同期を一時停止してください。",
+                    if (blocked == null) Text("未送信の記録を削除するには、この端末で記録と同期を一時停止してください。",
                         style = MaterialTheme.typography.bodySmall)
                 }
             }
@@ -213,10 +213,10 @@ internal fun AccountScreen(
                     changed()
                 }
                 if (settings.needsHistoryChoice(historyOwner)) {
-                    Text("履歴の保存は利用者ごとに選べます。以前の履歴は残っています。")
+                    Text("履歴の保存は初期設定でオフです。これまでの履歴は残っています。")
                 }
-                Text(if (device == null) "ゲストで開いた記事をこの端末だけに保存します。検索語は保存しません。"
-                    else "このアカウントで開いた記事を端末に保存します。検索語は保存しません。",
+                Text(if (device == null) "ゲストで開いた記事の履歴をこの端末だけに保存します。検索語は保存しません。"
+                    else "このアカウントで開いた記事の履歴を端末に保存します。検索語は保存しません。",
                     style = MaterialTheme.typography.bodySmall)
                 if (hasHistory) TextButton(onClick = { clearHistory = true }) { Text("端末内の記事履歴をすべて消去") }
             }
@@ -239,9 +239,9 @@ internal fun AccountScreen(
                         changed()
                     }
                     Text(when {
-                        settings.paused && cloudConsent -> "新しい記録を停止しています。未送信の記録は引き続き同期します。"
+                        settings.paused && cloudConsent -> "新しい記録は停止中です。未送信の記録は引き続き同期します。"
                         !cloudConsent -> "再開すると、Webの設定に従って未送信の記録も同期します。"
-                        else -> "一時停止中も、この端末の記事履歴は上の設定に従って保存します。"
+                        else -> "一時停止しても、端末の履歴設定は変わりません。"
                     }, style = MaterialTheme.typography.bodySmall)
                     if (settings.paused && cloudConsent) {
                         TextButton(onClick = {
@@ -257,16 +257,16 @@ internal fun AccountScreen(
                     }
                 }
                 if (discardChanged) item {
-                    Text("未送信の件数や設定などの状態が変わりました。確認してから、もう一度操作してください。",
+                    Text("記録や設定が変わりました。内容を確認してからもう一度お試しください。",
                         color = MaterialTheme.colorScheme.error)
                 }
-                if ((!cloudConsent || !serverEnabled) && counts.current + counts.previous + quarantined > 0) item {
+                if ((!cloudConsent || webOff) && counts.current + counts.previous + quarantined > 0) item {
                     TextButton(onClick = {
                         discardChanged = false
                         pendingDiscard = PendingDiscardConfirmation(
                             device.deviceId, store.pendingDiscardSnapshot(device.userId), counts.previous
                         )
-                    }) { Text("全連携分の未送信記録を破棄", color = MaterialTheme.colorScheme.error) }
+                    }) { Text("未送信の記録とエラー情報を削除", color = MaterialTheme.colorScheme.error) }
                 }
                 if (dashboard != null) item {
                     if (!webOff) TextButton(onClick = { openBrowser(DashboardUrls.privacy(dashboard)) }) {

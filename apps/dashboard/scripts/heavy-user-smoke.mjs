@@ -135,7 +135,7 @@ try {
               JSON.stringify({ expected: y, actual: await page.evaluate(() => scrollY) })
           );
         });
-      assert.equal(await page.getByLabel('自分の Library を検索').inputValue(), 'Fixture');
+      assert.equal(await page.getByLabel('本棚を検索').inputValue(), 'Fixture');
       assert.equal(await page.getByLabel('読書状態').inputValue(), 'partial');
       assert.equal(await page.getByLabel('並び順').inputValue(), 'title');
       await checkFocus();
@@ -192,7 +192,7 @@ try {
         .click({ timeout: 2000 });
       await page.locator('.library-row').last().waitFor();
       assert.equal(new URL(page.url()).search, '');
-      assert.equal(await page.getByLabel('自分の Library を検索').inputValue(), '');
+      assert.equal(await page.getByLabel('本棚を検索').inputValue(), '');
     });
     await check('activity-return-and-reset-cover-source-and-language', async () => {
       const list = '/app/activity?source=android_reader&wiki=jawiki';
@@ -201,7 +201,7 @@ try {
       await page.getByRole('heading', { name: rows[0].article.title, exact: true }).waitFor();
       assert.equal(await page.locator('.back-link').getAttribute('href'), list);
       await page.locator('.back-link').click();
-      await page.getByRole('heading', { name: 'Activity', exact: true }).waitFor();
+      await page.getByRole('heading', { name: '読書履歴', exact: true }).waitFor();
       // Even a single result must restore focus if the page height stays the same.
       await page.locator('.reading-row .article-title:focus').waitFor({ timeout: 3000 });
       await page

@@ -4,8 +4,6 @@ import android.app.Application
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
 import org.json.JSONObject
 import java.io.IOException
@@ -43,8 +41,12 @@ internal suspend fun awaitApproval(
     }
 }
 
-/** One exchange at a time, including while the browser is open or the screen rotates. */
-internal class DeviceLogin(private val app: Application) : AndroidViewModel(app) {
+/** A grant can only be exchanged once. All activities share the same pending login. */
+class ReaderApplication : Application() {
+    internal val login by lazy { DeviceLogin(this) }
+}
+
+internal class DeviceLogin(app: Application) {
     private val settings = Settings(app)
     private var job: Job? = null
     var code by mutableStateOf<LoginCode?>(null)
@@ -94,7 +96,7 @@ internal class DeviceLogin(private val app: Application) : AndroidViewModel(app)
         }
         starting = true
         message = null
-        job = viewModelScope.launch {
+        job = CoroutineScope(Dispatchers.Main.immediate).launch {
             var ownedId = saved?.optString("link_id")
             try {
                 val grant = saved ?: run {

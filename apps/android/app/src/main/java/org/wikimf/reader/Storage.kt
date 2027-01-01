@@ -82,6 +82,13 @@ class Settings(context: Context) {
         get() = prefs.getInt("epoch", 1)
         set(value) = recordingLocked { if (value != epoch) controlOrder.invalidate(); prefs.edit().putInt("epoch", value).apply() }
     val controlKnown: Boolean get() = prefs.contains("server_enabled")
+    fun recheckControl(device: LinkedDevice) = recordingLocked {
+        if (device != device()) return@recordingLocked
+        controlOrder.begin() // Supersede the last request as well as its cached decision.
+        controlOrder.invalidate()
+        prefs.edit().remove("server_enabled").apply()
+        status = "同期中"
+    }
     var serverEnabled: Boolean
         get() = prefs.getBoolean("server_enabled", false)
         set(value) = recordingLocked { if (value != serverEnabled) controlOrder.invalidate(); prefs.edit().putBoolean("server_enabled", value).apply() }

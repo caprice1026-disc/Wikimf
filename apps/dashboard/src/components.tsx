@@ -106,10 +106,10 @@ export function EmptyActivity({ heading }: EmptyHeading) {
     <EmptyState
       heading={heading}
       title="自動計測した読書活動はまだありません。"
-      description="手動で読書状態を設定した記事は Library で確認できます。"
+      description="読書の状態を自分で設定した記事は、本棚で確認できます。"
     >
       <Link className="button secondary" to="/app/library">
-        Library を見る <Icon name="arrow" />
+        本棚を見る <Icon name="arrow" />
       </Link>
     </EmptyState>
   );

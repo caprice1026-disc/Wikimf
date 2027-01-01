@@ -11,7 +11,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.activity.viewModels
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -70,9 +69,10 @@ private fun HistoryArrow(back: Boolean, enabled: Boolean, onClick: () -> Unit) {
 }
 
 class MainActivity : ComponentActivity() {
-    internal val login by viewModels<DeviceLogin>()
+    internal val login get() = (application as ReaderApplication).login
     private lateinit var reader: ReaderController
     private var foreground by mutableStateOf(false)
+    private var resumeCount by mutableIntStateOf(0)
     private var focused by mutableStateOf(false)
     private var savedWebView: Bundle? = null
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -85,6 +85,7 @@ class MainActivity : ComponentActivity() {
     }
     override fun onResume() {
         super.onResume()
+        resumeCount++
         foreground = true
         if (::reader.isInitialized) { reader.webView?.onResume(); reader.activeChanged() }
     }
@@ -109,12 +110,16 @@ class MainActivity : ComponentActivity() {
         val device = remember(tick) { settings.device() }
         val owner = device?.userId ?: "guest"
         val dashboard = settings.dashboardOrigin
-        LaunchedEffect(device?.deviceId, foreground) {
+        // A quick browser round trip may pause and resume between two Compose frames.
+        LaunchedEffect(device?.deviceId, foreground, resumeCount) {
             if (foreground && device != null) {
-                // Returning from Web settings must also pick up a new opt-in when
-                // WorkManager is waiting for connectivity or a previous retry.
-                if (settings.serverEnabled || !SyncEngine(applicationContext).sync())
-                    SyncEngine.schedule(applicationContext)
+                // Recheck both opt-in and opt-out on return, even if a worker is in backoff.
+                var finished = false
+                try {
+                    finished = SyncEngine(applicationContext).sync()
+                } finally {
+                    if (!finished) SyncEngine.schedule(applicationContext)
+                }
             }
         }
         LaunchedEffect(settings.apiUrl, foreground) { if (foreground) { Api(settings).refreshDashboardOrigin(); tick++ } }
@@ -132,7 +137,15 @@ class MainActivity : ComponentActivity() {
         BackHandler(search || tab == "account" || controller.canBack) {
             when { search -> search = false; tab == "account" -> tab = "reader"; controller.canBack -> controller.webView?.goBack() }
         }
-        fun openBrowser(url: String) { controller.activeChanged(false); runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }.onFailure { message = "ブラウザを開けませんでした" } }
+        fun openBrowser(url: String) {
+            controller.activeChanged(false)
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                .onSuccess {
+                    // Settings can change in the browser. Don't record against a stale opt-in.
+                    if (device != null && dashboard != null && url.startsWith("$dashboard/")) settings.recheckControl(device)
+                }
+                .onFailure { message = "ブラウザを開けませんでした。" }
+        }
         fun openArticle(hit: HistoryEntry, searched: Boolean) {
             if (searched) settings.rememberArticle(store, owner, "searched", hit)
             search = false; tab = "reader"; controller.webView?.loadUrl(hit.url)
@@ -173,11 +186,11 @@ class MainActivity : ComponentActivity() {
                         TextButton(onClick = { menu = true }, modifier = Modifier.heightIn(min = 48.dp),
                             contentPadding = PaddingValues(horizontal = 4.dp)) { Text("メニュー") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(text = { Text("Wikipediaホームへ") }, enabled = controller.webView != null, onClick = { menu = false; controller.goHome() })
+                            DropdownMenuItem(text = { Text("Wikipediaのホームへ") }, enabled = controller.webView != null, onClick = { menu = false; controller.goHome() })
                             DropdownMenuItem(text = { Text("再読み込み") }, onClick = { menu = false; if (controller.crashed) { renderGeneration++; controller.crashed = false } else controller.webView?.reload() })
                             DropdownMenuItem(text = { Text("ブラウザで開く") }, onClick = { menu = false; external = controller.url })
                             DropdownMenuItem(text = { Text("URLを共有") }, onClick = { menu = false; startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, controller.url), "URLを共有")) })
-                            DropdownMenuItem(text = { Text("記事の状態・削除") }, enabled = dashboard != null, onClick = { menu = false; dashboard?.let { openBrowser(DashboardUrls.article(it, controller.articleId)) } })
+                            DropdownMenuItem(text = { Text("読書記録を確認・削除") }, enabled = dashboard != null, onClick = { menu = false; dashboard?.let { openBrowser(DashboardUrls.article(it, controller.articleId)) } })
                             if (device != null) DropdownMenuItem(
                                 text = { Text(if (settings.recordingStopped) "記録と同期を再開" else "記録と同期を一時停止") },
                                 onClick = {
@@ -277,7 +290,7 @@ private fun SearchControls(
     val edition = if (language == "jawiki") "日本語版" else "英語版"
     Text("${edition}を検索", style = MaterialTheme.typography.titleSmall)
     if (input.text.isBlank()) {
-        Text("候補を表示するため入力中の語を Wikipedia に送ります。アプリは入力語を端末に保存しません。",
+        Text("検索候補を表示するため、入力した言葉をWikipediaに送ります。検索語は端末に保存しません。",
             style = MaterialTheme.typography.bodySmall)
     }
 }
@@ -317,9 +330,9 @@ private fun SearchScreen(
                 if (failure is CancellationException) throw failure
                 if (gate.current(request)) {
                     error = when {
-                        failure !is ApiFailure -> "オフラインまたは通信エラー"
-                        failure.code == 429 -> "検索が一時的に制限されています。再試行すると待ち時間後に検索します"
-                        else -> "Wikipedia検索エラー (${failure.code})"
+                        failure !is ApiFailure -> "接続できません。通信環境を確認してください。"
+                        failure.code == 429 -> "検索回数が上限に達しました。少し待ってからもう一度お試しください。"
+                        else -> "Wikipediaで検索できませんでした（${failure.code}）。"
                     }
                     loading = false
                     hits = emptyList()
@@ -379,7 +392,7 @@ private fun SearchScreen(
                         val wiki = if (language == "jawiki") "ja" else "en"
                         val query = java.net.URLEncoder.encode(input.text.trim(), "UTF-8")
                         onExternal("https://${wiki}.wikipedia.org/w/index.php?search=$query")
-                    }) { Text("Wikipedia本家の検索を開く") }
+                    }) { Text("ブラウザでWikipediaを検索") }
                 } else if (!loading && hits.isEmpty() && input.composition == null) {
                     Text("結果はありません")
                 }
@@ -528,7 +541,7 @@ internal class ReaderController(
                             article = resolved; articleDevice = device
                             articleId = article?.optString("article_id")
                             refreshState()
-                            if (article?.optBoolean("trackable") == false) { issue = "このページは読書計測の対象外です"; return@launch }
+                            if (article?.optBoolean("trackable") == false) { issue = "このページは読書記録に含まれません。"; return@launch }
                             if (article == null) articleId = null
                             start(metadata.optLong("id"))
                         }
@@ -563,8 +576,8 @@ internal class ReaderController(
             catch (_: Exception) { return@launch }
             if (generation != pageGeneration || settings.device() != device || articleId != id) return@launch
             val state = when (record.getString("effective_state")) { "completed" -> "読了"; "partial" -> "途中まで読んだ"; else -> "閲覧" }
-            val evidence = if (record.optString("evidence") == "self_reported") "自己申告" else "推定"
-            stateLabel = "$state ($evidence)"
+            val evidence = if (record.optString("evidence") == "self_reported") "自分で設定" else "推定"
+            stateLabel = "$state（$evidence）"
         }
     }
     fun activeChanged(force: Boolean? = null) {
@@ -576,7 +589,7 @@ internal class ReaderController(
         if (cutoff != null && System.currentTimeMillis() <= cutoff) {
             deletionResumeJob?.cancel()
             deletionResumeJob = scope.launch { delay(cutoff - System.currentTimeMillis() + 1); activeChanged() }
-            recordingNotice = "削除済み履歴の再送を防ぐため、記録の再開を待っています"
+            recordingNotice = "削除した履歴を再送しないよう、一時的に記録を止めています。"
             return
         }
         val enabled = (force ?: active()) && settings.cloudConsent && settings.serverEnabled && !settings.paused && settings.device() != null
@@ -594,7 +607,7 @@ internal class ReaderController(
                 article = resolved; articleDevice = device; articleId = resolved.optString("article_id")
                 refreshState()
                 if (resolved.optBoolean("trackable")) start(domPageId)
-                else issue = "このページは読書計測の対象外です"
+                else issue = "このページは読書記録に含まれません。"
             }
         }
         if (!enabled && hostActive) { hostActive = false; webView?.evaluateJavascript("window.WKMF_NATIVE?.setActive(false)", null) }

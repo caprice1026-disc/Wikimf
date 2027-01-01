@@ -26,13 +26,13 @@ import java.net.URI
                 Text("リンク先: ${host ?: "確認できないリンク"}")
                 SelectionContainer { Text(url) }
                 Text(when (destination) {
-                    UrlPolicy.Destination.READER -> "このWikipediaのページを端末のブラウザで開きます。"
-                    UrlPolicy.Destination.EXTERNAL -> "このリンクはReaderの対象外のため、端末のブラウザへ移動して開きます。"
+                    UrlPolicy.Destination.READER -> "このページをブラウザで開きます。"
+                    UrlPolicy.Destination.EXTERNAL -> "このリンクはアプリ内で開けないため、ブラウザで開きます。"
                     UrlPolicy.Destination.REJECT -> "安全なリンク先を確認できないため、このリンクは開けません。"
                 })
                 if (valid) {
-                    Text("移動している間は、このアプリの読書計測を一時停止します。")
-                    Text("wikimfへ戻るには、端末の「戻る」操作かアプリ切り替えを使ってください。")
+                    Text("ブラウザを使っている間は読書の記録を一時停止します。")
+                    Text("「戻る」かアプリ切り替えでwikimfに戻れます。")
                 }
             }
         },

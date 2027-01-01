@@ -1,6 +1,6 @@
 import os
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, ForeignKeyConstraint, Integer, JSON, String, UniqueConstraint, create_engine, event
@@ -95,6 +95,15 @@ class DeviceLink(Base):
     exchanged: Mapped[bool] = mapped_column(Boolean, default=False)
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     last_polled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    @property
+    def exchange_deadline(self):
+        # Allow two Android polling intervals to receive an on-time approval.
+        return utc(self.expires_at) + timedelta(seconds=10 if self.source == "android_reader" else 0)
+
+    def expired(self, at, *, exchange=False):
+        deadline = self.exchange_deadline if exchange and self.user_id else utc(self.expires_at)
+        return self.exchanged or self.attempts >= 5 or deadline <= at
 
 
 class Article(Base):

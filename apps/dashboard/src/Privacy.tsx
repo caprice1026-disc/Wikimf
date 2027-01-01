@@ -146,7 +146,7 @@ function PrivacyForm({ saved }: { saved: Privacy }) {
         )}
         {recordingStarted && (
           <>
-            <p>Android アプリはログイン後に記録が始まります。Chrome 拡張では連携後に記録をオンにしてください。</p>
+            <p>Android アプリにログインすると読書を記録できます。Chrome 拡張では連携後に記録をオンにしてください。</p>
             <Link className="button secondary" to="/app/settings/account#devices">端末の設定を見る →</Link>
           </>
         )}
@@ -167,11 +167,11 @@ function PrivacyForm({ saved }: { saved: Privacy }) {
       <fieldset disabled={savingPrivacy}>
         <legend className="sr-only">記録と公開範囲</legend>
         <section className="panel">
-          <h2>Recording</h2>
+          <h2>読書記録</h2>
           <label className="toggle-row">
             <span>
               <strong>全端末からのクラウド記録</strong>
-              <small>切り替えた後に「設定を保存」を押すと反映されます。</small>
+              <small>切り替えたら「設定を保存」を押してください。</small>
             </span>
             <input
               type="checkbox"
@@ -183,33 +183,26 @@ function PrivacyForm({ saved }: { saved: Privacy }) {
           </label>
           {saveArea('collection_enabled')}
           <div className="quiet-note plain">
-            <p>
-              非公開でも、同意した記録はサーバーに同期されます。端末内の最近の記事、クラウドの読書履歴、他人への公開は別の設定です。
-            </p>
-            <p>
-              オフにして保存すると、どの端末からも送信できません。必要な記録は停止前に同期してください。
-            </p>
-            <p>
-              再開後は、端末の設定によって停止前の未送信記録が自動で送られることがあります。不要な記録は再開前に各端末で破棄してください。
-              Chrome 拡張は「記録停止中も保存済みを自動送信」がオンなら、新しい記録がオフでも送信します。
-              Android アプリでは「アカウント」で記録と同期を一時停止できます。
-            </p>
-            <p>
-              収集するのは記事 ID、表示状況、時間などの読書記録です。本文全文、入力内容、Wikipedia
-              以外の閲覧履歴は収集しません。
-              <br />
-              <small>
-                <a href="/privacy" target="_blank" rel="noopener noreferrer">
-                  プライバシーポリシー（privacy-v1・別タブで開く）
-                </a>
-              </small>
-            </p>
+            <p>読んだ記事、画面に表示した範囲、読書時間などを記録します。記事の本文や入力した言葉、Wikipedia 以外の閲覧履歴は収集しません。</p>
+            <p>記録をオンにしても、公開範囲は変わりません。端末内の記事履歴は端末ごとに設定できます。</p>
+            <details>
+              <summary>記録を停止・再開するときの注意点</summary>
+              <p>オフにすると、すべての端末からの送信が止まります。必要な記録は先に同期してください。</p>
+              <p>再開すると、未送信の記録も自動で送られることがあります。不要な記録は再開前に各端末で削除してください。</p>
+              <p>Android アプリでは「アカウント」から、この端末だけ記録と同期を一時停止できます。</p>
+              <p>Chrome 拡張で「記録停止中も保存済みを自動送信」がオンなら、新しい記録を止めても、保存済みの記録は送信します。</p>
+            </details>
+            <small>
+              <a href="/privacy" target="_blank" rel="noopener noreferrer">
+                プライバシーポリシー（privacy-v1・別タブで開く）
+              </a>
+            </small>
           </div>
           <TimezoneSelect disabled={locked('timezone')} value={draft.timezone} onChange={(value) => update('timezone', value)} />
           {saveArea('timezone')}
         </section>
         <section className="panel">
-          <h2>Visibility</h2>
+          <h2>公開範囲</h2>
           <p className="muted">
             履歴と記事一覧は非公開です。公開プロフィールでも、選んだ情報だけを表示します。
           </p>
@@ -295,7 +288,7 @@ export function PrivacyPage() {
   return (
     <div className="narrow-page">
       <PageHeader
-        title="Privacy & data"
+        title="記録と公開設定"
         description="記録するか、何を公開するか。いつでも、自分で選べます。"
       />
       <SettingsTabs />
@@ -304,7 +297,7 @@ export function PrivacyPage() {
         <Resource value={privacy}>{(saved) => <PrivacyForm saved={saved} />}</Resource>
       </div>
       <section className="panel export-panel">
-        <h2>Data export</h2>
+        <h2>データのダウンロード</h2>
         <p className="muted">
           自分の読書履歴と状態を JSON で保存できます。認証トークンなどの秘密情報は含まれません。
         </p>

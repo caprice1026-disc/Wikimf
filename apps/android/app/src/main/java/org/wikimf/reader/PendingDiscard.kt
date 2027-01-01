@@ -34,7 +34,7 @@ internal fun confirmPendingDiscard(settings: Settings, store: LocalStore, confir
     return settings.recordingLocked {
         val device = settings.device()
         if (device == null || device.deviceId != confirmation.deviceId || device.userId != confirmation.snapshot.owner ||
-            (settings.cloudConsent && settings.serverEnabled)) false
+            (settings.cloudConsent && (!settings.controlKnown || settings.serverEnabled || settings.status == CHECK_LINK))) false
         else store.discardConfirmed(confirmation.snapshot)
     }
 }
@@ -46,20 +46,20 @@ internal fun confirmPendingDiscard(settings: Settings, store: LocalStore, confir
     val snapshot = confirmation.snapshot
     AlertDialog(
         onDismissRequest = ::cancel,
-        title = { Text("未送信記録を破棄しますか？") },
+        title = { Text("未送信の記録とエラー情報を削除しますか？") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("対象はこの端末の「$deviceName」の全連携分です。")
-                Text("未送信 ${snapshot.events.size}件・隔離 ${snapshot.diagnostics.size}件")
+                Text("この端末にある「$deviceName」の次のデータをすべて削除します。")
+                Text("未送信 ${snapshot.events.size}件・エラー情報 ${snapshot.diagnostics.size}件")
                 if (confirmation.previous > 0) {
-                    Text("以前の連携で残った未送信 ${confirmation.previous}件も破棄します。")
+                    Text("前回までの未送信 ${confirmation.previous}件も含みます。")
                 }
-                Text("未送信の読書時間・本文カバー率などの記録が端末から削除され、クラウドへ送れなくなります。元に戻せません。隔離された診断も削除されます。")
-                Text("端末の記事履歴と、送信済みのクラウド記録は消えません。")
+                Text("削除した記録はクラウドに送れません。この操作は元に戻せません。")
+                Text("端末の記事履歴と同期済みの記録は残ります。")
             }
         },
         confirmButton = {
-            TextButton(onClick = onConfirm) { Text("全連携分を破棄する", color = MaterialTheme.colorScheme.error) }
+            TextButton(onClick = onConfirm) { Text("まとめて削除する", color = MaterialTheme.colorScheme.error) }
         },
         dismissButton = { TextButton(onClick = ::cancel) { Text("キャンセル") } }
     )

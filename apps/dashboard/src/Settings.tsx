@@ -12,8 +12,8 @@ import type { Device, DeviceLink, Page } from './types';
 export function SettingsTabs() {
   return (
     <nav aria-label="設定の切り替え" className="settings-tabs">
-      <NavLink to="/app/settings/account">Account</NavLink>
-      <NavLink to="/app/settings/privacy">Privacy &amp; data</NavLink>
+      <NavLink to="/app/settings/account">アカウント</NavLink>
+      <NavLink to="/app/settings/privacy">記録と公開設定</NavLink>
     </nav>
   );
 }
@@ -85,7 +85,7 @@ export function AccountPage() {
   return (
     <div className="narrow-page">
       <PageHeader
-        title="Account & devices"
+        title="アカウントと端末"
         description="アカウントと、読書を記録する端末を管理します。"
       />
       <SettingsTabs />
@@ -333,7 +333,7 @@ function PairingRequest({ data }: { data: DeviceLink }) {
   const [code, setCode] = useState('');
   const [approved, setApproved] = useState(data.approved);
   const input = useRef<HTMLInputElement>(null);
-  const { collectionEnabled } = useAuth();
+  const { collectionEnabled, displayName } = useAuth();
   const android = data.source === 'android_reader';
   const expired = mutation.error instanceof ApiError &&
     (mutation.error.status === 410 || mutation.error.code === 'device_link_already_approved');
@@ -372,6 +372,14 @@ function PairingRequest({ data }: { data: DeviceLink }) {
     if (ok) setApproved(true);
   }
 
+  async function switchAccount() {
+    if (mutation.busy) return;
+    if (await mutation.run(() => mutate('/auth/logout', 'POST'))) {
+      const target = '/link-device/' + encodeURIComponent(data.link_id);
+      window.location.replace('/login?returnTo=' + encodeURIComponent(target));
+    }
+  }
+
   return (
     <form
       className="panel pairing-form"
@@ -382,8 +390,15 @@ function PairingRequest({ data }: { data: DeviceLink }) {
     >
       <h2>{data.display_name}</h2>
       <p className="muted">{codeDeadline(data.expires_at)}</p>
+      <div className="pairing-account">
+        <span className="muted small">連携するアカウント</span>
+        <strong>{displayName}</strong>
+        <button type="button" className="text-button" disabled={mutation.busy || expired} onClick={switchAccount}>
+          別のアカウントでログイン
+        </button>
+      </div>
       <p>自分で連携を始めた端末だけを承認してください。</p>
-      {android && <p>クラウド記録がオンなら、承認後に読んだ記事や読書時間、本文を読んだ割合を同期します。</p>}
+      {android && <p>クラウド記録がオンなら、読んだ記事や読書時間、本文を読んだ割合を同期します。</p>}
       <details>
         <summary>この端末に許可する操作</summary>
         <ul>
@@ -416,7 +431,7 @@ function PairingRequest({ data }: { data: DeviceLink }) {
         />
       </label>
       <p id="code-help" className="muted small">
-        0〜9とA〜Fの8文字です。
+        数字とA〜Fの8文字を入力してください。
       </p>
       <MutationNotice value={mutation} />
       <button disabled={mutation.busy || expired || !/^[0-9A-F]{8}$/.test(code)}>

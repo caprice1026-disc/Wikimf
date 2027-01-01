@@ -59,10 +59,10 @@ export function App() {
               <EmptyState
                 heading="h1"
                 title="ページが見つかりません。"
-                description="URL を確認するか、Overview へ戻ってください。"
+                description="URL を確認するか、ホームに戻ってください。"
               >
                 <Link className="button" to="/app">
-                  Overview へ戻る
+                  ホームに戻る
                 </Link>
               </EmptyState>
             </BasicShell>
@@ -127,7 +127,7 @@ function LandingPage() {
         <article>
           <Icon name="book" />
           <h2>読む端末を連携する</h2>
-          <p>Chrome 拡張か Android Reader から連携を始めて、Web で8文字のコードを入力します。</p>
+          <p>Android アプリか Chrome 拡張に表示された8文字のコードを Web で入力します。</p>
         </article>
         <article>
           <Icon name="history" />

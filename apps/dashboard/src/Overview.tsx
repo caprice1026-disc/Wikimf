@@ -28,7 +28,7 @@ export function OverviewPage() {
   return (
     <>
       <header className="profile-header">
-        <h1>Reading journal</h1>
+        <h1>読書のまとめ</h1>
         <div className="profile-line">
           <span className="profile-name">{displayName}</span>
           <Link className="privacy-badge" to="/app/settings/privacy">
@@ -58,7 +58,7 @@ export function OverviewPage() {
                 </section>
                 <section className="insight-chart">
                   <div className="section-heading">
-                    <h2>Last 7 days</h2>
+                    <h2>直近7日間</h2>
                     <Link to="/app/stats">
                       統計を見る <Icon name="arrow" />
                     </Link>
@@ -71,7 +71,7 @@ export function OverviewPage() {
         </Resource>
         <section className="recent-section">
           <div className="section-heading">
-            <h2>Recent reading</h2>
+            <h2>最近読んだ記事</h2>
             <Link to="/app/activity">
               すべて見る <Icon name="arrow" />
             </Link>
@@ -95,7 +95,7 @@ export function OverviewPage() {
         <aside className="insights" aria-label="称号と記録の見方">
           <section>
             <div className="section-heading">
-              <h2>Milestones</h2>
+              <h2>称号</h2>
               <Link to="/app/achievements" aria-label="称号を見る">
                 称号を見る <Icon name="arrow" />
               </Link>
@@ -144,7 +144,7 @@ export function AchievementsPage() {
   return (
     <>
       <PageHeader
-        title="Achievements"
+        title="称号"
         description={
           allEarned
             ? 'すべての称号を獲得しました。'
@@ -169,7 +169,7 @@ export function AchievementsPage() {
               <EmptyState
                 heading="h3"
                 title="最初の称号はこれからです"
-                description="Android Reader や Chrome 拡張で読んだ記録が、称号の対象になります。"
+                description="Android アプリや Chrome 拡張で読書を記録すると、称号を獲得できます。"
               />
             )}
             {pending.length > 0 && (

@@ -88,26 +88,26 @@ export function BasicShell({ children }: { children: ReactNode }) {
 type Destination = [path: string, label: string, icon: IconName, description?: string];
 
 const reading: Destination[] = [
-  ['/app', 'Overview', 'home'],
-  ['/app/library', 'Library', 'library'],
-  ['/app/activity', 'Activity', 'history'],
+  ['/app', 'ホーム', 'home'],
+  ['/app/library', '本棚', 'library'],
+  ['/app/activity', '読書履歴', 'history'],
 ];
 const reports: Destination[] = [
-  ['/app/stats', 'Statistics', 'chart', '期間・言語別の読書統計'],
-  ['/app/achievements', 'Achievements', 'award', '獲得した称号と進み具合'],
+  ['/app/stats', '読書統計', 'chart', '期間・言語別の読書統計'],
+  ['/app/achievements', '称号', 'award', '獲得した称号と進み具合'],
 ];
 const settings: Destination[] = [
-  ['/app/settings/account', 'Account & devices', 'account', 'アカウントと連携端末'],
-  ['/app/settings/privacy', 'Privacy & data', 'shield', '公開範囲、記録の停止、保存、削除'],
+  ['/app/settings/account', 'アカウントと端末', 'account', 'ログインと端末の管理'],
+  ['/app/settings/privacy', '記録と公開設定', 'shield', '公開範囲、記録の停止、保存、削除'],
 ];
 const primary = [...reading, ...reports];
-const mobile: Destination[] = [...reading, ['/app/settings', 'More', 'more']];
+const mobile: Destination[] = [...reading, ['/app/settings', 'その他', 'more']];
 
 export function MorePage() {
   const links = [...reports, ...settings];
   return (
     <div className="narrow-page">
-      <PageHeader title="Your space" description="読書の振り返りとアカウントの管理" />
+      <PageHeader title="その他" description="読書の振り返りとアカウントの管理" />
       <div className="more-links">
         {links.map(([to, title, icon, description]) => (
           <Link to={to} key={to}>
@@ -158,11 +158,11 @@ function LibrarySearch() {
   }
   return (
     <>
-      <Link className="compact-search" to="/app/library#library-search" aria-label="ライブラリを検索">
+      <Link className="compact-search" to="/app/library#library-search" aria-label="本棚を検索">
         <Icon name="search" />
       </Link>
       <form className="overview-search" role="search" onSubmit={search}>
-        <button aria-label="ライブラリを検索">
+        <button aria-label="本棚を検索">
           <Icon name="search" />
         </button>
         <input
@@ -170,8 +170,8 @@ function LibrarySearch() {
           autoComplete="off"
           name="query"
           maxLength={200}
-          placeholder="ライブラリを検索"
-          aria-label="ライブラリを検索"
+          placeholder="本棚を検索"
+          aria-label="本棚を検索"
         />
       </form>
     </>

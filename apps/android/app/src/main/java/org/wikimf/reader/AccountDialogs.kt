@@ -12,12 +12,12 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun ClearHistoryDialog(guest: Boolean, onConfirm: () -> Unit, onCancel: () -> Unit) {
-    val owner = if (guest) "ゲスト" else "現在の利用者"
+    val owner = if (guest) "ゲスト" else "このアカウント"
     AlertDialog(
         onDismissRequest = onCancel,
         title = { Text("端末内の記事履歴を消去しますか？") },
         text = {
-            Text("この端末の${owner}の履歴だけをすべて消去します。元に戻せません。ほかの利用者の履歴、未送信の記録、クラウドの記録は残ります。")
+            Text("${owner}で開いた記事の履歴をこの端末から消去します。元に戻せません。ほかの人の履歴や、未送信の記録、クラウドの記録は残ります。")
         },
         confirmButton = {
             TextButton(onClick = onConfirm) { Text("履歴を消去する", color = MaterialTheme.colorScheme.error) }
@@ -62,11 +62,11 @@ internal fun UnlinkDialog(
         scope.launch {
             try {
                 if (send && !sync()) {
-                    failure = "同期できませんでした。通信と収集の設定を確認してください。"
+                    failure = "同期できませんでした。通信環境と記録の設定を確認してください。"
                 } else if (unlinkIfUnchanged(settings, store, device, discard, keep)) {
                     onUnlinked()
                 } else {
-                    failure = "連携が変わったか、未送信の記録が残っています。件数と設定を確認してください。"
+                    failure = "アカウントが変わったか、未送信の記録が増えました。もう一度確認してください。"
                 }
                 discard = null
             } finally {
@@ -78,32 +78,31 @@ internal fun UnlinkDialog(
     fun cancel() { if (!busy) onCancel() }
     AlertDialog(
         onDismissRequest = ::cancel,
-        title = { Text(if (snapshot == null) "端末連携を解除" else "未送信を破棄して解除しますか？") },
+        title = { Text(if (snapshot == null) "この端末からログアウトしますか？" else "未送信の記録を削除してログアウトしますか？") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(device.displayName, style = MaterialTheme.typography.titleMedium)
                 Text("端末番号 ${device.number}", style = MaterialTheme.typography.bodySmall)
                 if (snapshot != null) {
-                    Text("現在の連携の未送信 ${snapshot.events.size}件を破棄します。元に戻せません。")
-                    Text("以前の連携分、端末内の記事履歴、隔離診断、同期済みの記録は残ります。")
+                    Text("ログイン後にまだ送っていない記録${snapshot.events.size}件を削除します。元に戻せません。")
+                    Text("前回までの未送信の記録は残ります。端末の記事履歴やエラー情報、同期済みの記録も残ります。")
                 } else {
-                    Text("現在の連携の未送信 ${counts.current}件")
+                    if (counts.current > 0) Text("今回のログイン中にまだ送っていない記録　${counts.current}件")
                     counts.previousNote?.let { Text(it) }
-                    Text("ここでは端末側の連携を外します。サーバー側も解除するには、先に番号を控え、Web の「Account & devices」で同じ番号の「端末を解除」を選びます。")
+                    Text("Webには端末の登録が残ります。登録も解除する場合は、Webの「アカウントと端末」で同じ端末番号の「端末を解除」を選んでください。")
                     if (counts.current > 0) {
-                        Text("必要な記録は解除前に同期してください。")
-                        if (blocked != null) Text("同期するには一度キャンセルしてください。$blocked")
+                        Text("ログアウト後はこの端末に残した記録を送信できません。")
+                        if (blocked != null) Text("同期するには「キャンセル」を押し、設定を確認してください。$blocked")
                     }
                     failure?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     if (busy) LinearProgressIndicator()
                     if (counts.current > 0) {
-                        Text("残した記録は再連携後も送れません。", style = MaterialTheme.typography.bodyMedium)
                         TextButton(enabled = !busy, onClick = { finish(keep = true) }) {
-                            Text("未送信を端末に残して解除")
+                            Text("端末に残してログアウト")
                         }
                         TextButton(enabled = !busy, onClick = {
                             discard = store.pendingDiscardSnapshot(device.userId, device.deviceId)
-                        }) { Text("現在の未送信を破棄して解除…", color = MaterialTheme.colorScheme.error) }
+                        }) { Text("未送信の記録を削除してログアウト…", color = MaterialTheme.colorScheme.error) }
                     }
                 }
             }
@@ -111,10 +110,10 @@ internal fun UnlinkDialog(
         confirmButton = {
             when {
                 snapshot != null -> TextButton(enabled = !busy, onClick = { finish() }) {
-                    Text("破棄して解除する", color = MaterialTheme.colorScheme.error)
+                    Text("削除してログアウト", color = MaterialTheme.colorScheme.error)
                 }
-                counts.current == 0 -> TextButton(enabled = !busy, onClick = { finish() }) { Text("解除する") }
-                blocked == null -> TextButton(enabled = !busy, onClick = { finish(send = true) }) { Text("同期して解除") }
+                counts.current == 0 -> TextButton(enabled = !busy, onClick = { finish() }) { Text("ログアウトする") }
+                blocked == null -> TextButton(enabled = !busy, onClick = { finish(send = true) }) { Text("同期してログアウト") }
                 else -> Unit
             }
         },

@@ -126,7 +126,7 @@ export function LibraryPage() {
   return (
     <>
       <PageHeader
-        title="Library"
+        title="本棚"
         description="記事ごとの読書記録です。記事名を選ぶと、読んだ範囲や再読の記録を確認できます。"
       />
       <form
@@ -140,7 +140,7 @@ export function LibraryPage() {
         }}
       >
         <div className="field search-field">
-          <label htmlFor="library-search">自分の Library を検索</label>
+          <label htmlFor="library-search">本棚を検索</label>
           <div className="search-control">
             <Icon name="search" />
             <input
@@ -297,7 +297,7 @@ export function ActivityPage() {
   return (
     <>
       <PageHeader
-        title="Activity"
+        title="読書履歴"
         description="読んだ順に1回ずつ記録します。期間や端末で絞り込んで、読み返した日を探せます。"
       />
       <div className="filter-bar activity-filters">
@@ -402,7 +402,7 @@ export function StatsPage() {
   return (
     <>
       <PageHeader
-        title="Statistics"
+        title="読書統計"
         description="読書時間や読んだ記事を、期間と言語ごとに振り返れます。"
       />
       <div className="filter-bar stats-filters">

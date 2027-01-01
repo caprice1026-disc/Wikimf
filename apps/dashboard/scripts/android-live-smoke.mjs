@@ -37,14 +37,14 @@ try {
     const rows = activities.filter(row => row.source === 'android_reader' && row.article_id === record.article_id && row.active_ms >= 10000 && !row.quarantined);
     assert.ok(rows.length, `${wiki} native reading accepted above 10 seconds`);
     await page.goto(`${fixture.dashboard_origin}/app/library?wiki=${wiki}`);
-    await page.getByRole('heading', { name: 'Library', exact: true }).waitFor();
+    await page.getByRole('heading', { name: '本棚', exact: true }).waitFor();
     await page.waitForLoadState('networkidle');
     assert.equal(await page.locator('[role=alert]').count(), 0);
     assert.ok(await page.getByRole('link', { name: article.title, exact: true }).count(), `${wiki} actual title on screen`);
     measured.push({ wiki, page_id: pageId, activities: rows.length, active_ms: rows.reduce((total, row) => total + row.active_ms, 0) });
   }
   await page.goto(`${fixture.dashboard_origin}/app/activity?source=android_reader`);
-  await page.getByRole('heading', { name: 'Activity', exact: true }).waitFor();
+  await page.getByRole('heading', { name: '読書履歴', exact: true }).waitFor();
   await page.waitForLoadState('networkidle');
   assert.equal(await page.locator('[role=alert]').count(), 0);
   await page.screenshot({ path: fileURLToPath(new URL('android-live-dashboard.png', output)), fullPage: true });

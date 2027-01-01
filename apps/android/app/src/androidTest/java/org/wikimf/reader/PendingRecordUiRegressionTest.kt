@@ -48,6 +48,9 @@ class PendingRecordUiRegressionTest {
     }
     private fun await(message:String, condition:()->Boolean) {
         repeat(100) { if(condition())return;Thread.sleep(100) }
+        failWithScreen(message)
+    }
+    private fun failWithScreen(message: String): Nothing {
         instrumentation.uiAutomation.takeScreenshot()?.let { bitmap ->
             java.io.File(instrumentation.targetContext.cacheDir,"pending-record-failure.png").outputStream().use {
                 bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)
@@ -57,16 +60,24 @@ class PendingRecordUiRegressionTest {
         error("$message; last fixture click: $lastClick")
     }
     private fun show(label:String):AccessibilityNodeInfo {
+        var direction = AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
         repeat(15) {
             text(label)?.let { return it }
             instrumentation.uiAutomation.rootInActiveWindow?.let { root ->
-                find(root) { it.isScrollable }?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+                // Layout can change as counts and stats appear. Search both ways
+                // instead of repeatedly scrolling a list that is already at its end.
+                val list = find(root) { it.isScrollable && it.className != "android.webkit.WebView" }
+                if (list != null && !list.performAction(direction)) {
+                    direction = if (direction == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+                        AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD else AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+                }
             }
             // The first tap cancels a still-running Compose scroll. Let it settle
             // before deciding whether another page of scrolling is necessary.
-            instrumentation.uiAutomation.waitForIdle(500, 5000)
+            Thread.sleep(100) // Wait for the first accessibility event before checking idle.
+            instrumentation.uiAutomation.waitForIdle(400, 5000)
         }
-        error("Account text did not appear: $label")
+        failWithScreen("Account text did not appear: $label")
     }
     private fun click(label:String, accessibility: Boolean = text(label) == null):AccessibilityNodeInfo {
         show(label)
@@ -112,7 +123,7 @@ class PendingRecordUiRegressionTest {
         fun rows()=store.rows(device).associate { it.id to it.payload }
         fun add(device:LinkedDevice=this.device):String {
             val id=UUID.randomUUID().toString()
-            assertTrue(store.enqueue(device,JSONObject().put("event_id",id).put("synthetic_progress",123),null))
+            assertTrue(store.enqueue(device,JSONObject().put("event_id",id).put("recording_epoch",1).put("synthetic_progress",123),null))
             return id
         }
     }
@@ -133,7 +144,17 @@ class PendingRecordUiRegressionTest {
         val store=LocalStore(context);val f=Fixture(settings,store,device,other)
         MockWebServer().use { server ->
             val body="""{"library":{"qualified_article_count":0,"state_counts":{"completed":0}},"activity":{"active_ms":0,"estimated_unique_read_chars":0}}"""
-            repeat(10) { server.enqueue(MockResponse().setHeader("Content-Type","application/json").setBody(body)) }
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val data = when (request.path) {
+                        "/api/v1/me/stats" -> body
+                        "/api/v1/me/recording-control" -> JSONObject().put("device_id", device.deviceId)
+                            .put("user_id", device.userId).put("collection_enabled", true).put("recording_epoch", 1).toString()
+                        else -> "{}"
+                    }
+                    return MockResponse().setHeader("Content-Type","application/json").setBody(data)
+                }
+            }
             server.start()
             try {
                 settings.apiUrl=server.url("/api/v1").toString();settings.saveDevice(device)
@@ -170,7 +191,7 @@ class PendingRecordUiRegressionTest {
         }
         // The loopback stats response inserts content above the actions.
         // Wait for it before reading coordinates, rather than tapping an old layout.
-        await("The fixture stats response must be visible") { text("読んだ記事")!=null }
+        await("The fixture stats response must be visible") { text("自動で記録した記事")!=null }
         instrumentation.uiAutomation.waitForIdle(200,5000)
         instrumentation.waitForIdleSync()
     }
@@ -178,59 +199,62 @@ class PendingRecordUiRegressionTest {
         f.rows().keys.forEach(f.store::ack)
         account(f,activity)
         show("ダッシュボードを開く")
-        assertNull(text("隔離診断"))
-        assertNull(text("全連携分の未送信記録を破棄"))
+        assertNull(text("エラー情報"))
+        assertNull(text("未送信の記録とエラー情報を削除"))
         val id=f.add()
-        show("全連携分の未送信記録を破棄")
+        show("未送信の記録とエラー情報を削除")
         assertNotNull(text("未送信 1件"))
-        click("全連携分の未送信記録を破棄", accessibility = true)
-        await("New row must open its confirmation") { text("未送信記録を破棄しますか？")!=null && text("未送信 1件・隔離 0件")!=null }
+        click("未送信の記録とエラー情報を削除", accessibility = true)
+        await("New row must open its confirmation") { text("未送信の記録とエラー情報を削除しますか？")!=null && text("未送信 1件・エラー情報 0件")!=null }
         click("キャンセル");assertEquals(setOf(id),f.rows().keys)
-        await("Cancel must return to Account") { text("全連携分の未送信記録を破棄") != null }
+        await("Cancel must return to Account") { text("未送信の記録とエラー情報を削除") != null }
         f.store.ack(id)
-        await("Discard action must disappear after the last ACK") { text("全連携分の未送信記録を破棄") == null }
-        assertNull(text("全連携分の未送信記録を破棄"))
+        await("Discard action must disappear after the last ACK") { text("未送信の記録とエラー情報を削除") == null }
+        assertNull(text("未送信の記録とエラー情報を削除"))
         // Diagnostic-only data is still a valid discard target.
         val diagnostic=f.add();f.store.quarantine(diagnostic,"schema_invalid")
-        await("Quarantine must replace the pending row") { text("未送信 0件・隔離 1件") != null }
-        click("全連携分の未送信記録を破棄", accessibility = true)
-        await("Diagnostic-only confirmation must be explicit") { text("未送信記録を破棄しますか？")!=null && text("未送信 0件・隔離 1件")!=null }
+        await("Quarantine must replace the pending row") { text("未送信 0件・エラー情報 1件") != null }
+        click("未送信の記録とエラー情報を削除", accessibility = true)
+        await("Diagnostic-only confirmation must be explicit") { text("未送信の記録とエラー情報を削除しますか？")!=null && text("未送信 0件・エラー情報 1件")!=null }
         click("キャンセル");assertEquals(1,f.store.quarantined(f.device.userId))
     }
     @Test fun actualAccountRequiresConfirmationCancelPreservesPayloadAndDoubleConfirmKeepsOtherData()=fixture { f,activity ->
         account(f,activity);val original=f.rows();val otherRows=f.store.rows(f.other).associate { it.id to it.payload }
-        click("全連携分の未送信記録を破棄")
-        await("Confirmation dialog missing") { text("未送信記録を破棄しますか？")!=null }
-        assertNotNull(text("Confirmation fixture"));assertNotNull(text("未送信 8件・隔離 1件"));assertNotNull(text("元に戻せません"))
+        click("未送信の記録とエラー情報を削除")
+        await("Confirmation dialog missing") { text("未送信の記録とエラー情報を削除しますか？")!=null }
+        assertNotNull(text("Confirmation fixture"));assertNotNull(text("未送信 8件・エラー情報 1件"));assertNotNull(text("元に戻せません"))
         assertEquals(original,f.rows());click("キャンセル")
-        await("Cancel must close the dialog") { text("未送信記録を破棄しますか？")==null }
+        await("Cancel must close the dialog") { text("未送信の記録とエラー情報を削除しますか？")==null }
         assertEquals(original,f.rows());assertEquals(1,f.store.quarantined(f.device.userId))
-        click("全連携分の未送信記録を破棄")
-        val confirm=click("全連携分を破棄する");confirm.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        click("未送信の記録とエラー情報を削除")
+        val confirm=click("まとめて削除する");confirm.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         await("Confirmed records did not drain") { f.store.count(f.device.userId)==0 }
         assertEquals(0,f.store.quarantined(f.device.userId))
         assertEquals(otherRows,f.store.rows(f.other).associate { it.id to it.payload });assertEquals(1,f.store.quarantined(f.other.userId))
         assertTrue(f.store.history(f.device.userId,"recent","enwiki").any { it.title=="Retained fixture history" })
     }
     @Test fun sameCountWithDifferentEventIdsRequiresANewConfirmation()=fixture { f,activity ->
-        account(f,activity);click("全連携分の未送信記録を破棄")
-        await("Initial confirmation snapshot must be visible") { text("未送信記録を破棄しますか？")!=null && text("未送信 8件・隔離 1件")!=null }
+        account(f,activity);click("未送信の記録とエラー情報を削除")
+        await("Initial confirmation snapshot must be visible") { text("未送信の記録とエラー情報を削除しますか？")!=null && text("未送信 8件・エラー情報 1件")!=null }
         f.store.ack(f.rows().keys.first());f.add();val replacement=f.rows()
-        assertEquals(8,replacement.size);click("全連携分を破棄する")
+        assertEquals(8,replacement.size);click("まとめて削除する")
         assertEquals(replacement,f.rows());assertEquals(1,f.store.quarantined(f.device.userId))
-        show("状態が変わりました")
+        show("記録や設定が変わりました")
     }
     @Test fun newlyQueuedEventRequiresANewConfirmation()=fixture { f,activity ->
-        account(f,activity);click("全連携分の未送信記録を破棄")
-        await("Initial confirmation snapshot must be visible") { text("未送信記録を破棄しますか？")!=null && text("未送信 8件・隔離 1件")!=null }
-        f.add();val changed=f.rows();click("全連携分を破棄する")
+        account(f,activity);click("未送信の記録とエラー情報を削除")
+        await("Initial confirmation snapshot must be visible") { text("未送信の記録とエラー情報を削除しますか？")!=null && text("未送信 8件・エラー情報 1件")!=null }
+        f.add();val changed=f.rows();click("まとめて削除する")
         assertEquals(9,changed.size);assertEquals(changed,f.rows())
-        show("状態が変わりました")
+        show("記録や設定が変わりました")
     }
     @Test fun permissionOrBindingChangesAndDelayedConfirmCannotEraseNewRows()=fixture { f,_ ->
         val original=f.rows()
         var confirmation=PendingDiscardConfirmation(f.device.deviceId,f.store.pendingDiscardSnapshot(f.device.userId))
         f.settings.cloudConsent=true
+        assertFalse(confirmPendingDiscard(f.settings,f.store,confirmation));assertEquals(original,f.rows())
+        f.settings.recheckControl(f.device)
+        confirmation=PendingDiscardConfirmation(f.device.deviceId,f.store.pendingDiscardSnapshot(f.device.userId))
         assertFalse(confirmPendingDiscard(f.settings,f.store,confirmation));assertEquals(original,f.rows())
         f.settings.cloudConsent=false
         confirmation=PendingDiscardConfirmation(f.device.deviceId,f.store.pendingDiscardSnapshot(f.device.userId))
@@ -251,7 +275,7 @@ class PendingRecordUiRegressionTest {
         try {
             account(f, activity)
             click("端末内の記事履歴をすべて消去")
-            show("現在の利用者")
+            show("このアカウント")
             click("キャンセル")
             assertEquals(1, f.store.history(owner, "recent", "enwiki").size)
             click("端末内の記事履歴をすべて消去")
@@ -317,8 +341,8 @@ class PendingRecordUiRegressionTest {
         try {
             bringForward(activity)
             click("検索")
-            show("入力中の語を Wikipedia に送ります")
-            show("入力語を端末に保存しません")
+            show("入力した言葉をWikipediaに送ります")
+            show("検索語は端末に保存しません")
             show("検索語を消去")
             for ((label, wiki) in listOf("日本語" to "jawiki", "英語" to "enwiki")) {
                 click(label)
@@ -336,6 +360,7 @@ class PendingRecordUiRegressionTest {
     @Test fun approvalSignsInWithoutASecondTapAndCancelForgetsTheCode() = fixture(appOwned = true) { f, activity ->
         bringForward(activity)
         val approved = AtomicBoolean()
+        val webEnabled = AtomicBoolean()
         val opened = AtomicReference<String>()
         val monitor = object : Instrumentation.ActivityMonitor() {
             override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
@@ -368,7 +393,7 @@ class PendingRecordUiRegressionTest {
                                 .put("token", "test-only").put("display_name", "試用読者").put("recording_epoch", 1)
                         }
                         "/me/recording-control" -> JSONObject().put("device_id", deviceId).put("user_id", f.device.userId)
-                            .put("collection_enabled", false).put("recording_epoch", 1)
+                            .put("collection_enabled", webEnabled.get()).put("recording_epoch", 1)
                         else -> return MockResponse().setResponseCode(404).setBody("{}")
                     }
                     return MockResponse().setBody(result.toString())
@@ -408,6 +433,21 @@ class PendingRecordUiRegressionTest {
                 await("Web opt-in should be the only next step") { text("Webで記録の設定を開く") != null }
                 assertNull(text("Web の許可を再確認して同期"))
                 assertNull(text("クラウド読書記録に同意"))
+                fun returnFromWeb(enabled: Boolean) {
+                    instrumentation.runOnMainSync { instrumentation.callActivityOnPause(activity) }
+                    instrumentation.waitForIdleSync()
+                    webEnabled.set(enabled)
+                    instrumentation.runOnMainSync { instrumentation.callActivityOnResume(activity) }
+                    await("Web recording change must take effect on return") {
+                        f.settings.controlKnown && f.settings.serverEnabled == enabled
+                    }
+                }
+                click("Webで記録の設定を開く")
+                await("Privacy settings not opened") { opened.get() == "$base/app/settings/privacy#recording" }
+                returnFromWeb(true)
+                await("Local pause after web opt-in") { text("この端末で記録と同期を一時停止") != null }
+                returnFromWeb(false)
+                await("Web opt-out after a previously enabled session") { text("Webで記録の設定を開く") != null }
             } finally {
                 instrumentation.removeMonitor(monitor)
                 instrumentation.runOnMainSync { activity.login.cancel() }
@@ -426,7 +466,7 @@ class PendingRecordUiRegressionTest {
         await("Linked device number missing from Account") { text(number)?.isVisibleToUser == true }
         assertTrue(f.device.number.matches(Regex("[a-f0-9]{6}-[a-f0-9]{6}")))
         val label = "端末内の記事履歴を保存"
-        await("History setting must be visible after stats load") { text("読んだ記事") != null && text(label) != null }
+        await("History setting must be visible after stats load") { text("自動で記録した記事") != null && text(label) != null }
         assertNamedSwitch(label, true)
         click(label)
         assertNamedSwitch(label, false)
@@ -434,9 +474,9 @@ class PendingRecordUiRegressionTest {
         click("ログアウト", accessibility = true)
         // Scrolling while the dialog opens can move its first lines out of view.
         await("The unlink dialog must show the same device number") {
-            text("端末連携を解除")?.isVisibleToUser == true && text(number)?.isVisibleToUser == true
+            text("この端末からログアウトしますか？")?.isVisibleToUser == true && text(number)?.isVisibleToUser == true
         }
-        click("未送信を端末に残して解除")
+        click("端末に残してログアウト")
         await("Expected guest after removing the binding") { f.settings.device() == null }
         click("読む")
         click("アカウント")
@@ -452,19 +492,23 @@ class PendingRecordUiRegressionTest {
         val original = f.rows()
         bringForward(activity)
         click("アカウント")
-        show("以前の連携の未送信 1件")
-        click("ログアウト")
-        show("同期するには一度キャンセル")
-        assertNull(text("同期して解除"))
-        click("現在の未送信を破棄して解除…")
-        show("現在の連携の未送信 8件を破棄")
-        show("以前の連携分、端末内の記事履歴、隔離診断、同期済みの記録は残ります")
+        await("Account statistics must load before scrolling") { text("自動で記録した記事") != null }
+        assertEquals(PendingCounts(8, 1), f.store.pendingCounts(f.device))
+        instrumentation.uiAutomation.waitForIdle(400, 5000)
+        show("前回までの未送信 1件")
+        click("ログアウト", accessibility = true)
+        show("同期するには「キャンセル」")
+        assertNull(text("同期してログアウト"))
+        click("未送信の記録を削除してログアウト…")
+        show("ログイン後にまだ送っていない記録8件を削除")
+        show("前回までの未送信の記録は残ります")
+        show("端末の記事履歴やエラー情報、同期済みの記録も残ります")
         click("キャンセル")
         assertEquals(f.device, f.settings.device())
         assertEquals(original, f.rows())
-        click("ログアウト")
-        click("現在の未送信を破棄して解除…")
-        click("破棄して解除する")
+        click("ログアウト", accessibility = true)
+        click("未送信の記録を削除してログアウト…")
+        click("削除してログアウト")
         await("Unlink did not complete") { f.settings.device() == null }
         assertEquals(0, f.store.pending(f.device))
         assertEquals(1, f.store.pending(previous))
@@ -553,7 +597,7 @@ class PendingRecordUiRegressionTest {
         assertNamedSwitch(label, true)
         assertFalse(f.settings.cloudConsent)
         assertTrue(f.settings.paused)
-        show("全連携分の未送信記録を破棄")
+        show("未送信の記録とエラー情報を削除")
         assertEquals(8, f.store.pending(f.device))
     }
 
@@ -564,12 +608,12 @@ class PendingRecordUiRegressionTest {
         f.settings.cloudConsent = true
         f.settings.status = "前回の同期完了"
         account(f, activity)
-        show("以前の連携の未送信 1件（送信不可）")
-        show("未送信の記録を破棄するには")
-        assertNull(text("現在の未送信も破棄の対象"))
+        show("前回までの未送信 1件（再送できません）")
+        show("未送信の記録を削除するには")
+        assertNull(text("今回ログインしてからの記録も削除の対象"))
         assertNull(text("同期を再試行"))
         assertNull(instrumentation.uiAutomation.rootInActiveWindow?.let { root ->
-            find(root) { it.text?.toString() == "全連携分の未送信記録を破棄" }
+            find(root) { it.text?.toString() == "未送信の記録とエラー情報を削除" }
         })
         assertEquals(1, f.store.pending(old))
     }
@@ -577,18 +621,18 @@ class PendingRecordUiRegressionTest {
     @Test fun actualAccountShowsCurrentUnsentBeforePreviousSuccessAndUpdatesAfterAck()=fixture(quarantine=false) { f,activity ->
         f.settings.cloudConsent=true;f.settings.status="前回の同期完了"
         account(f,activity)
-        show("同期状態: 未送信の記録があります（同期待ち）")
-        assertNotNull(text("未送信 8件・隔離 0件"));show("現在の未送信記録はまだ同期されていません")
+        show("次の同期を待っています")
+        assertNotNull(text("未送信 8件・エラー情報 0件"));show("前回の同期後に追加された記録です")
         f.rows().keys.forEach(f.store::ack)
-        await("ACK must restore the empty-queue success display") { text("同期状態: 前回の同期完了")!=null }
-        assertNull(text("未送信 8件"));assertNull(text("現在の未送信記録はまだ同期されていません"))
+        await("ACK must restore the empty-queue success display") { text("前回の同期完了")!=null }
+        assertNull(text("未送信 8件"));assertNull(text("前回の同期後に追加された記録です"))
     }
     @Test fun actualAppDestructionWithQueuedSyncNotificationsKeepsItsOwnedDatabaseLifecycleSafe() {
         repeat(3) { fixture(quarantine=false,appOwned=true) { f,activity ->
             bringForward(activity)
             await("Actual app must be foreground") { instrumentation.uiAutomation.rootInActiveWindow?.packageName?.toString()==instrumentation.targetContext.packageName }
             click("アカウント")
-            show("未送信 8件・隔離 0件")
+            show("未送信 8件・エラー情報 0件")
             val original=f.rows()
             repeat(5) { SyncUiUpdates.changed() }
             instrumentation.runOnMainSync { activity.finish() }

@@ -34,7 +34,7 @@ try {
   await page.screenshot({ path: fileURLToPath(new URL('../output/redesign-overview-real-api-desktop.png', import.meta.url)), fullPage: true });
 
   await page.goto(`${base}/app/library?wiki=jawiki&sort=active_ms`);
-  await page.getByRole('heading', { name: 'Library', exact: true }).waitFor();
+  await page.getByRole('heading', { name: '本棚', exact: true }).waitFor();
   await page.waitForLoadState('networkidle');
   assert.equal(await page.locator('[role=alert]').count(), 0);
   assert.equal(await page.getByRole('combobox', { name: /言語/ }).inputValue(), 'jawiki');
@@ -54,7 +54,7 @@ try {
   }
 
   await page.goto(`${base}/app/activity?source=chrome_extension`);
-  await page.getByRole('heading', { name: 'Activity', exact: true }).waitFor();
+  await page.getByRole('heading', { name: '読書履歴', exact: true }).waitFor();
   await page.waitForLoadState('networkidle');
   assert.equal(await page.locator('[role=alert]').count(), 0);
   if (process.env.DASHBOARD_REQUIRE_BOTH_SOURCES === '1') {
@@ -67,7 +67,7 @@ try {
       assert.ok(rows.length > 0, `same owner has qualified ${source} readings`);
       crossSource[source] = { activities: rows.length, active_ms: rows.reduce((total, row) => total + row.active_ms, 0) };
       await page.goto(`${base}/app/activity?source=${source}`);
-      await page.getByRole('heading', { name: 'Activity', exact: true }).waitFor();
+      await page.getByRole('heading', { name: '読書履歴', exact: true }).waitFor();
       await page.waitForLoadState('networkidle');
       assert.equal(await page.locator('.reading-row').count(), rows.length);
       assert.ok((await page.locator('.reading-meta').allTextContents()).every(text => text.includes(label)));
@@ -89,7 +89,7 @@ try {
   await page.getByRole('heading', { name: 'これまでの節目', exact: true }).waitFor();
 
   await page.goto(`${base}/app/settings/privacy`);
-  await page.getByRole('heading', { name: 'Visibility', exact: true }).waitFor();
+  await page.getByRole('heading', { name: '公開範囲', exact: true }).waitFor();
   await page.waitForLoadState('networkidle');
   assert.equal(await page.locator('[role=alert]').count(), 0);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -134,7 +134,7 @@ try {
   assert.equal(rejected.status, 401, 'revoked own device is rejected by actual API');
 
   await page.goto(`${base}/app/library`);
-  await page.getByRole('heading', { name: 'Library', exact: true }).waitFor();
+  await page.getByRole('heading', { name: '本棚', exact: true }).waitFor();
   await page.waitForLoadState('networkidle');
   assert.equal(await page.locator('body').evaluate(el => el.scrollWidth > window.innerWidth), false);
   assert.deepEqual(problems, []);

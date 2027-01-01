@@ -23,10 +23,10 @@ export function ArticlePage() {
       ? previous
       : '/app/library';
   const returnLabel = returnTo.startsWith('/app/activity')
-    ? 'Activity'
+    ? '読書履歴'
     : returnTo.startsWith('/app/library')
-      ? 'Library'
-      : 'Overview';
+      ? '本棚'
+      : 'ホーム';
   const { articleId } = useParams();
   const timezone = useTimezone();
   const value = useResource<ReadingRecord>(`/me/articles/${articleId}`);
@@ -148,7 +148,7 @@ export function ArticlePage() {
             <MutationNotice value={mutation} />
             <section className="history-section">
               <div className="section-heading">
-                <h2>Reading history</h2>
+                <h2>この記事の読書履歴</h2>
               </div>
               {data.activities?.length ? (
                 data.activities.map((item) => (

@@ -218,6 +218,21 @@ def test_pairing_once_scope_csrf(env):
     assert client.patch("/api/v1/me/privacy",headers=headers,json={"profile_public":True}).status_code==403
 
 
+def test_approved_link_is_not_a_success_for_another_account(env):
+    app,client,ids = env
+    grant = client.post("/api/v1/device-links",json={"source":"android_reader","display_name":"Phone"}).json()
+    path = "/api/v1/device-links/"+grant["link_id"]
+    assert client.post(path+"/approve",headers=web_headers(ids),json={"user_code":grant["user_code"]}).status_code == 200
+    assert client.get(path).json()["approved"] is True
+    with app.state.sessions() as db:
+        other = identify(db,"yurufuwa","other-oidc","Other reader")
+        db.get(DeviceLink,grant["link_id"]).user_id = other.id
+        db.commit()
+    view = client.get(path)
+    assert view.status_code == 409
+    assert view.json()["error"]["code"] == "device_link_already_approved"
+
+
 @pytest.mark.parametrize("approved,seconds_after,attempts,status",[
     (True,2,0,200),(True,12,0,410),(False,2,0,410),(True,2,5,410),
 ])
@@ -233,6 +248,7 @@ def test_android_final_poll_redeems_only_timely_approval(env,approved,seconds_af
         link.expires_at = now()-timedelta(seconds=seconds_after)
         link.attempts = attempts
         db.commit()
+        assert link.expired(now(),exchange=True) == (status == 410)
     assert approve().status_code == 410
     assert client.get(path).status_code == 410
     assert client.post(path+"/exchange",json={"device_secret":grant["device_secret"]}).status_code == status
