@@ -24,6 +24,7 @@ IMAGE = f"ghcr.io/{OWNER}/wikimf-backend"
 TAG = re.compile(r"web-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 FILES = {"release.json", "compose.prod.yaml", ".env.production.example", "deploy/init-app.sql",
          "deploy/wikimf.nginx.conf", "dashboard/index.html", "dashboard/privacy.html"}
+SITEMAP_FILES = {"dashboard/sitemap.xml", "dashboard/robots.txt"}
 ASSET = re.compile(r"dashboard/assets/[A-Za-z0-9_-]+\.(js|css|webp|svg|png|jpg|woff2)")
 MIB = 1024 * 1024
 
@@ -165,7 +166,8 @@ def unpack(data, folder, tag, sha):
         for member in archive:
             name = member.name.removeprefix(prefix)
             require(member.name.startswith(prefix) and name not in seen and len(seen) < 512
-                    and (name in FILES or ASSET.fullmatch(name)) and member.type in (tarfile.REGTYPE, tarfile.AREGTYPE)
+                    and (name in FILES or name in SITEMAP_FILES or ASSET.fullmatch(name))
+                    and member.type in (tarfile.REGTYPE, tarfile.AREGTYPE)
                     and not member.sparse and member.mode == 0o644 and member.size > 0, "Unexpected archive entry")
             seen.add(name)
             path = folder / name
@@ -173,6 +175,8 @@ def unpack(data, folder, tag, sha):
             path.write_bytes(archive.extractfile(member).read())
             path.chmod(0o644)
     require(FILES <= seen and any(n.endswith(".js") for n in seen), "Incomplete archive")
+    # Older releases contain neither file. Never stage just one of the pair.
+    require(not seen.intersection(SITEMAP_FILES) or SITEMAP_FILES <= seen, "Incomplete sitemap files")
     meta = json.loads((folder / "release.json").read_bytes())
     image = meta["image"]
     require(meta["tag"] == tag and meta["commit"] == sha

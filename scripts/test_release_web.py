@@ -74,7 +74,7 @@ class Bundle(unittest.TestCase):
         for name in (".env.production.example", "deploy/init-app.sql", "deploy/wikimf.nginx.conf", "compose.prod.yaml"):
             shutil.copyfile(release.ROOT / name, self.root / name)
         (self.root / ".env").write_bytes(b"private")
-        for name in ("index.html", "privacy.html", "assets/index-123.js"):
+        for name in ("index.html", "privacy.html", "sitemap.xml", "robots.txt", "assets/index-123.js"):
             (self.dist / name).write_bytes(b"static")
         source = patch.object(release, "ROOT", self.root)
         source.start()
@@ -88,7 +88,7 @@ class Bundle(unittest.TestCase):
         prefix = "wikimf-" + TAG + "/"
         names = {"compose.prod.yaml", ".env.production.example", "release.json", "deploy/init-app.sql",
                  "deploy/wikimf.nginx.conf", "dashboard/index.html", "dashboard/privacy.html",
-                 "dashboard/assets/index-123.js"}
+                 "dashboard/sitemap.xml", "dashboard/robots.txt", "dashboard/assets/index-123.js"}
         with tarfile.open(path) as tar:
             self.assertCountEqual(tar.getnames(), [prefix + name for name in names])
             self.assertTrue(all(member.isfile() and member.mode == 0o644 for member in tar))
@@ -104,14 +104,20 @@ class Bundle(unittest.TestCase):
         for sha, digest in (("main", DIGEST), (SHA, "latest"), (SHA, "sha256:123")):
             with self.subTest(digest=digest), self.assertRaises(ValueError):
                 release.bundle(TAG, sha, digest, self.root)
-        (self.dist / "assets/.env").write_bytes(b"not public")
-        with self.assertRaises(ValueError):
-            release.bundle(TAG, SHA, DIGEST, self.root)
+        for name in ("assets/.env", "extra.xml", "extra.txt"):
+            path = self.dist / name
+            path.write_bytes(b"not public")
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "Unexpected Dashboard output"):
+                release.bundle(TAG, SHA, DIGEST, self.root)
+            path.unlink()
 
-    def test_without_policy(self):
-        (self.dist / "privacy.html").unlink()
-        with self.assertRaises(ValueError):
-            release.bundle(TAG, SHA, DIGEST, self.root)
+    def test_missing_public_file(self):
+        for name in ("privacy.html", "sitemap.xml", "robots.txt"):
+            path = self.dist / name
+            path.unlink()
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                release.bundle(TAG, SHA, DIGEST, self.root)
+            path.write_bytes(b"static")
 
 
 if __name__ == "__main__":
