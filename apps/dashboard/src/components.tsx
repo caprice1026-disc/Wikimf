@@ -457,7 +457,21 @@ export function DailyBars({ daily, timezone }: ChartProps) {
   );
 }
 
-export function Achievements({ items }: { items: Achievement[] }) {
+export function keepUnitsTogether(text: string) {
+  const className = text.includes(',') ? 'keep-together grouped-number' : 'keep-together';
+  // Captured amounts occupy the odd positions. Preserve the original text and spacing.
+  return text.split(/(\d+(?:,\d{3})*(?:時間|分|記事|件))/).map((part, index) =>
+    index % 2 ? <span className={className} key={index}>{part}</span> : part
+  );
+}
+
+export function Achievements({
+  items,
+  publicProfile = false,
+}: {
+  items: Achievement[];
+  publicProfile?: boolean;
+}) {
   if (!items.length) return null;
   return (
     <div className="achievement-grid">
@@ -472,7 +486,10 @@ export function Achievements({ items }: { items: Achievement[] }) {
             </span>
             <div>
               <h3>{item.name}</h3>
-              <p>{item.description}</p>
+              <p>
+                {publicProfile && <strong>達成条件</strong>}
+                {publicProfile ? keepUnitsTogether(item.description) : item.description}
+              </p>
               {item.earned ? (
                 <small className="earned-label">
                   <Icon name="check" />

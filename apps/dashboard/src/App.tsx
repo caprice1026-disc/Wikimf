@@ -9,7 +9,7 @@ import {
   useSearchParams,
 } from 'react-router-dom';
 import { apiUrl, ApiError, safeLoginReturn } from './api';
-import { Achievements, EmptyState, ErrorNotice, Resource } from './components';
+import { Achievements, EmptyState, ErrorNotice, keepUnitsTogether, Resource } from './components';
 import { useResource } from './hooks';
 import { duration } from './format';
 import { AuthContext, useAuth, useSession } from './auth';
@@ -210,14 +210,16 @@ function PublicProfilePage() {
             <h1>{data.display_name}</h1>
             {data.active_ms !== null && (
               <p className="public-time">
-                <strong>{duration(data.active_ms)}</strong>
-                <span>公開された読書時間</span>
+                <strong>{keepUnitsTogether(duration(data.active_ms))}</strong>
+                <span>総読書時間</span>
               </p>
             )}
             {data.achievements !== null && data.achievements.length > 0 && (
               <>
-                <h2>Milestones</h2>
-                <Achievements items={data.achievements} />
+                <h2>
+                  獲得した<span>称号</span>
+                </h2>
+                <Achievements items={data.achievements} publicProfile />
               </>
             )}
             <p className="muted small">本人が選んだ情報だけを表示しています。</p>

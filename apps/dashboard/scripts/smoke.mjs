@@ -116,8 +116,12 @@ const earned = [
   },
 ];
 let allEarned = false;
-let publicTime = true;
-let publicBadges = true;
+const publicProfile = {
+  user_id: 'public-fixture',
+  display_name: 'Public fixture',
+  active_ms: null,
+  achievements: null,
+};
 const goals = [
   {
     id: 'reading-hour',
@@ -157,13 +161,7 @@ await page.route('**/api/v1/**', async (route) => {
   if (path === '/profiles/fixture-user' && !privacy.profile_public) {
     status = 404;
     body = { error: { code: 'profile_not_found' } };
-  } else if (path.startsWith('/profiles/'))
-    body = {
-      user_id: 'public-fixture',
-      display_name: 'Public fixture',
-      active_ms: publicTime ? 480000 : null,
-      achievements: publicBadges ? earned : null,
-    };
+  } else if (path.startsWith('/profiles/')) body = publicProfile;
   else if (!authenticated) {
     status = 401;
     body = { error: { code: 'authentication_required' } };
@@ -602,6 +600,7 @@ async function checkAchievementsAndRoutes() {
     .locator('.achievement')
     .filter({ has: page.getByRole('heading', { name: '継続した読書', exact: true }) });
   await readingGoal.getByText('1.5 / 60 分', { exact: true }).waitFor();
+  assert.equal(await readingGoal.locator('p').innerText(), '読書時間を合計60分');
   assert.equal(await readingGoal.locator('progress').getAttribute('value'), '1.5');
   assert.equal(await readingGoal.locator('progress').getAttribute('max'), '60');
   assert.equal(await page.getByText('2 / 10 記事', { exact: true }).count(), 1);
@@ -1316,26 +1315,68 @@ async function checkDatesAndPeriods() {
   assert.equal(await recordedDays.count(), 0);
 }
 
-async function checkPublicProfileAndRetry() {
+async function checkPublicProfile() {
+  assert.equal(authenticated, false);
   const publicStart = requests.length;
-  for (const time of [false, true]) {
-    for (const badges of [false, true]) {
-      publicTime = time;
-      publicBadges = badges;
-      await page.goto(`${base}/u/public-fixture`);
-      await page.getByRole('heading', { name: 'Public fixture' }).waitFor();
-      assert.equal(await page.locator('.public-time').isVisible(), time);
-      assert.equal(await page.getByRole('heading', { name: earned[0].name }).isVisible(), badges);
-      assert.equal(await page.locator('.achievement-progress').count(), 0);
+  const desktop = page.viewportSize();
+  const profile = page.locator('.public-profile');
+  const heading = profile.getByRole('heading', { level: 2, name: '獲得した称号', exact: true });
+  const badges = [
+    ...goals,
+    { id: 'two-languages', name: '二つの言語', description: '日英それぞれ1件の読書活動', target: 2 },
+  ].map((goal) => ({ ...goal, earned: true, progress: goal.target }));
+  await page.setViewportSize({ width: 320, height: 640 });
+  for (const [ms, items, units] of [
+    [null, null, []],
+    [4_104_000, null, ['1時間', '8分']],
+    [(1_234 * 60 + 56) * 60_000, null, ['1,234時間', '56分']],
+    [null, [], []],
+    [null, badges, []],
+    [4_104_000, badges, ['1時間', '8分']],
+  ]) {
+    publicProfile.active_ms = ms;
+    publicProfile.achievements = items;
+    await page.goto(`${base}/u/public-fixture`);
+    await profile.getByRole('heading', { name: 'Public fixture' }).waitFor();
+    const visible = items ?? [];
+    assert.equal(await profile.locator('progress, .achievement-progress').count(), 0);
+    for (const size of [16, 32]) {
+      await page.evaluate((px) => { document.documentElement.style.fontSize = px + 'px'; }, size);
+      const text = await profile.innerText();
+      assert.equal(await profile.getByText('総読書時間', { exact: true }).isVisible(), ms !== null);
+      assert.deepEqual(
+        await profile.locator('.public-time strong').allInnerTexts(),
+        units.length ? [units.join('')] : []
+      );
+      if (!units.length) assert.doesNotMatch(text, /1時間8分|1,234時間56分/);
+      assert.doesNotMatch(text.replaceAll(',', ''), /4104000|3600000|\/ 60 分|\/ 10 記事|あと58\.5分/);
+      assert.equal(await heading.isVisible(), visible.length > 0);
+      assert.equal(await profile.locator('h2').count(), visible.length ? 1 : 0);
+      assert.deepEqual(await profile.locator('h3').allInnerTexts(), visible.map((item) => item.name));
+      assert.deepEqual(
+        await profile.locator('.achievement p').allInnerTexts(),
+        visible.map((item) => `達成条件\n${item.description}`)
+      );
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      const unbroken = await profile.locator('.keep-together').evaluateAll((parts) =>
+        parts
+          .filter((el) => el.offsetHeight <= Math.ceil(parseFloat(getComputedStyle(el).lineHeight)))
+          .map((el) => el.textContent)
+      );
+      assert.deepEqual(unbroken, visible.length ? [...units, '60分', '10記事', '1件'] : units);
+      if (visible.length) await capture(`public-${ms ? 'both' : 'badges'}-${size}`);
     }
   }
+  await page.setViewportSize(desktop);
   assert.equal(
     requests.slice(publicStart).some((item) => item.path.startsWith('/me')),
     false,
     'public page requests no private API'
   );
   assert.equal(await page.getByRole('link', { name: article2.title }).count(), 0);
+}
 
+async function checkPartialErrorRetry() {
   failActivities = true;
   await page.goto(`${base}/app`);
   await page.getByRole('alert').waitFor();
@@ -1468,6 +1509,7 @@ async function checkHistoryAndAccountDeletion() {
 // Each step continues the same reader's session and synthetic history.
 try {
   await mkdir(new URL('../output/', import.meta.url), { recursive: true });
+  await checkPublicProfile();
   await checkLoginAndRedirects();
   await checkOverviewAndSearch();
   await checkFirstUseAndSearch();
@@ -1478,7 +1520,7 @@ try {
   await checkConcurrentVisibility();
   await checkReauthenticationAndPairing();
   await checkDatesAndPeriods();
-  await checkPublicProfileAndRetry();
+  await checkPartialErrorRetry();
   await checkCompactLayouts();
   await checkHistoryAndAccountDeletion();
   assert.deepEqual(problems, [], 'no uncaught browser errors');
@@ -1537,6 +1579,7 @@ try {
     'explicit-device-approval',
     'timezone-url-validation',
     'public-schema-isolation',
+    'anonymous-public-time-and-achievement-conditions',
     'partial-error-retry',
     'desktop-phone-no-overflow',
     'all-history-delete-reload',

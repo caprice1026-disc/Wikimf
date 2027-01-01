@@ -835,9 +835,33 @@ progress::-moz-progress-bar {
 .public-profile h2 {
   margin-top: 1.5rem;
 }
+.public-profile h2 span {
+  white-space: nowrap;
+}
+.public-profile h2,
+.public-time strong,
+.public-profile .achievement p {
+  text-wrap: pretty;
+}
+.public-profile .keep-together {
+  display: inline-block;
+  max-width: 100%;
+}
+.public-time .grouped-number {
+  font-size: clamp(1.375rem, 14vw, 1em);
+}
 .public-profile .achievement-grid {
   margin-top: 0.875rem;
   grid-template-columns: 1fr;
+}
+.public-profile .achievement {
+  flex-wrap: wrap;
+}
+.public-profile .achievement > div {
+  flex-basis: 9rem;
+}
+.public-profile .achievement p strong {
+  display: block;
 }
 .public-profile > .small {
   margin-top: 1.25rem;
@@ -1111,6 +1135,11 @@ progress::-moz-progress-bar {
     border-radius: var(--radius);
   }
 }
+@media (max-width: 34rem) {
+  .public-profile {
+    padding-inline: min(1.5rem, 7.5vw);
+  }
+}
 @media (max-width: 23.5rem) {
   :root {
     --pad: 15px;
@@ -1185,8 +1214,7 @@ progress::-moz-progress-bar {
 }
 @container basic (max-width: 18rem) {
   .basic-shell > header,
-  .basic-shell .inline,
-  .achievement {
+  .basic-shell .inline {
     flex-wrap: wrap;
   }
   .basic-shell .inline {
