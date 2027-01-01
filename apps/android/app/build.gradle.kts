@@ -80,8 +80,8 @@ android {
         applicationId = "org.wikimf.reader"
         minSdk = 26
         targetSdk = 36
-        versionCode = 11
-        versionName = "0.1.7"
+        versionCode = 12
+        versionName = "0.1.8"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "DEFAULT_API_URL", "\"https://wikimf.yurufuwasystem.dev/api/v1\"")
         buildConfigField("boolean", "ALLOW_LAN_HTTP", "false")

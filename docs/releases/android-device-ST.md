@@ -2,11 +2,11 @@
 
 検証は [ST計画](ST-plan.md) の6段階で進める。エミュレーターで機能を確認した後、ST専用鍵で署名した APK を実機へ入れ、実Wikipediaと実Backendの縦断、実機固有の挙動、3〜7日の自己利用を行う。
 
-## 0.1.7-staging の実機検証
+## 0.1.8-staging の実機検証
 
-[Android のプレリリース](https://github.com/caprice1026-disc/Wikimf/releases/tag/android-v0.1.7-staging.1) から APK をダウンロードする。Android 8.0 以上向けで、初期接続先は `https://wikimf.yurufuwasystem.dev/api/v1`。設定とテストの順序は[実機へのインストールと接続](#実機へのインストールと接続)を参照する。
+[Android のプレリリース](https://github.com/caprice1026-disc/Wikimf/releases/tag/android-v0.1.8-staging.1) から `wikimf-0.1.8-staging.apk` をダウンロードする。Android 8.0 以上で利用できる。0.1.7-staging を使っている場合は、アプリを削除せずに 0.1.8-staging（versionCode 12）へ更新する。ログインの手順は[実機へのインストールと接続](#実機へのインストールと接続)を参照する。
 
-0.1.7（versionCode 11）から新しい ST 鍵を使用する。署名証明書の SHA-256 は `69f05d34afd68126e47bbdd6c3d41ddf75e9ecfae7bfc4cee0971fbad8ccf7ff`。旧 ST 版と debug 版は同じアプリ ID で署名が違うため上書きできない。未送信の記録や履歴が残るアプリは消さず、別の端末で検証する。LAN 版はアプリ ID が違うため併用できる。
+0.1.7（versionCode 11）以降は同じ ST 鍵で署名する。署名証明書の SHA-256 は `69f05d34afd68126e47bbdd6c3d41ddf75e9ecfae7bfc4cee0971fbad8ccf7ff`。0.1.7 より前の ST 版と debug 版は同じアプリ ID で署名が違うため上書きできない。未送信の記録や履歴が残るアプリは消さず、別の端末で検証する。LAN 版はアプリ ID が違うため併用できる。
 
 ## 過去の検証記録（0.1.0）
 

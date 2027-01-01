@@ -2,7 +2,7 @@
 
 Kotlin/Compose reader for Japanese and English Wikipedia. The Wikipedia WebView remains mounted during search and account management. Guest navigation is available without linking. Local article history is optional per user. New device approval authorizes recording on that device, subject to the account's Web setting. Existing opt-outs remain in effect. Login and destructive account operations open the Dashboard in a separate browser.
 
-Reader 0.1.7 (versionCode 11) uses JDK 17, Gradle 8.11.1, Android Gradle Plugin 8.10.1, Kotlin 2.0.21, SDK and target API 36, Build Tools 36.0.0 and minSdk 26. Keep `org.wikimf.reader` for in-place upgrades. Confirm ownership of this ID in Play Console before first submission.
+Reader 0.1.8 (versionCode 12) uses JDK 17, Gradle 8.11.1, Android Gradle Plugin 8.10.1, Kotlin 2.0.21, SDK and target API 36, Build Tools 36.0.0 and minSdk 26. Keep `org.wikimf.reader` for in-place upgrades. Confirm ownership of this ID in Play Console before first submission.
 
 ```powershell
 python apps/android/bootstrap.py
