@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 REPO = "caprice1026-disc/Wikimf"
 IMAGE = "ghcr.io/caprice1026-disc/wikimf-backend"
 VERSION = r"(?:0|[1-9][0-9]*)"
+DASHBOARD_FILES = {"index.html", "privacy.html", "sitemap.xml", "robots.txt"}
 ASSET = re.compile(r"[A-Za-z0-9_-]+\.(?:js|css|webp|svg|png|jpg|woff2)")
 
 
@@ -82,10 +83,10 @@ def bundle(tag, sha, digest, directory):
             raise ValueError("Dashboard contains a symlink")
         if name == "assets" and path.is_dir():
             continue
-        if name not in ("index.html", "privacy.html") and not (path.parent == dist / "assets" and ASSET.fullmatch(path.name)):
+        if name not in DASHBOARD_FILES and not (path.parent == dist / "assets" and ASSET.fullmatch(path.name)):
             raise ValueError("Unexpected Dashboard output")
         data["dashboard/" + name] = path.read_bytes()
-    if not {"dashboard/index.html", "dashboard/privacy.html"} <= data.keys() or not any(n.endswith(".js") for n in data):
+    if any(not data.get("dashboard/" + name) for name in DASHBOARD_FILES) or not any(n.endswith(".js") for n in data):
         raise ValueError("Build the production Dashboard before packaging")
     prefix = "wikimf-" + tag
     archive = directory / (prefix + ".tar.gz")

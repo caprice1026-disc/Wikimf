@@ -49,7 +49,7 @@ class TestFetch(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
         # Use the actual bundle builder, with no access to a real build or environment file.
-        for name in fetch.FILES - {"release.json"} | {"dashboard/assets/main-X01.js"}:
+        for name in fetch.FILES - {"release.json"} | fetch.SITEMAP_FILES | {"dashboard/assets/main-X01.js"}:
             path = (root / name.replace("dashboard/", "apps/dashboard/dist/"))
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes((ROOT / name).read_bytes() if name == "compose.prod.yaml" else b"test")
@@ -120,6 +120,8 @@ class TestFetch(unittest.TestCase):
         self.responses["/releases"].append(self.release | {"tag_name": "web-v1.9.20"})
         fetch.fetch(self.work, "web-v1.9.0")
         self.assertTrue((self.candidate / "dashboard/privacy.html").is_file())
+        self.assertTrue((self.candidate / "dashboard/sitemap.xml").is_file())
+        self.assertTrue((self.candidate / "dashboard/robots.txt").is_file())
         self.assertIn(IMAGE, (self.candidate / "compose.prod.yaml").read_text())
         self.docker.assert_called_once()
         self.assertFalse(Path(self.docker.call_args.args[0][2]).exists())
@@ -160,15 +162,32 @@ class TestFetch(unittest.TestCase):
         self.rejected()
         self.docker.assert_not_called()
 
+    def test_legacy_archive_or_complete_sitemap_pair(self):
+        for omit in ({"robots.txt"}, {"sitemap.xml"}, {"robots.txt", "sitemap.xml"}):
+            buffer = io.BytesIO()
+            with tarfile.open(fileobj=io.BytesIO(self.bodies[1]), mode="r:gz") as src, \
+                    tarfile.open(fileobj=buffer, mode="w:gz") as dest:
+                for entry in src:
+                    if Path(entry.name).name not in omit:
+                        dest.addfile(entry, src.extractfile(entry))
+            with self.subTest(omit=omit), tempfile.TemporaryDirectory(dir=self.work) as stage:
+                if len(omit) == 2:
+                    self.assertEqual(fetch.unpack(buffer.getvalue(), Path(stage), TAG, SHA), IMAGE)
+                else:
+                    with self.assertRaisesRegex(fetch.Rejected, "Incomplete sitemap files"):
+                        fetch.unpack(buffer.getvalue(), Path(stage), TAG, SHA)
+
     def test_archive_rejects_traversal_links_extras_and_duplicates(self):
         for name, kind in [("../escape", tarfile.REGTYPE), ("dashboard/index.html", tarfile.SYMTYPE),
+                           ("dashboard/extra.xml", tarfile.REGTYPE), ("dashboard/extra.txt", tarfile.REGTYPE),
                            ("dashboard/assets/extra.sh", tarfile.REGTYPE), ("release.json", tarfile.REGTYPE)]:
             with self.subTest(name=name):
                 buffer = io.BytesIO()
                 with tarfile.open(fileobj=buffer, mode="w:gz") as output:
                     entry = tarfile.TarInfo(f"wikimf-{TAG}/{name}")
                     entry.type, entry.size = kind, 1
-                    for _ in range(2):
+                    output.addfile(entry, io.BytesIO(b"a"))
+                    if name == "release.json":
                         output.addfile(entry, io.BytesIO(b"a"))
                 with self.assertRaisesRegex(fetch.Rejected, "Unexpected archive entry"):
                     fetch.unpack(buffer.getvalue(), self.work / "stage", TAG, SHA)

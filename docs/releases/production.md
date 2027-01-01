@@ -27,6 +27,8 @@ Dashboard は `VITE_API_BASE_URL=/api/v1`、`VITE_LAN_TEST_MODE=0` か両方未�
 
 ### 2. タグで Web 版を承認する
 
+**サイトマップを含む初回のタグ作成前**に、[ホストの導入手順](../../deploy/README.md) に従って `/opt/wikimf/ops/fetch_release.py` を更新する。旧版の取得プログラムは `dashboard/sitemap.xml` と `dashboard/robots.txt` を拒否する。更新後は両方を含まない旧配布物も受け取れる。Nginx の設定変更は不要。
+
 **リポジトリ所有者による新しい `web-v<major>.<minor>.<patch>` タグの push が、配布の承認になる。** [Release Web](../../.github/workflows/web-release.yml) は追加の承認操作なしで GHCR の API イメージと GitHub Release を公開する。DB や OIDC の秘密情報はビルドに含めず、サーバーでの起動時に渡す。サーバー側の自動更新が有効な場合は、その版の反映も承認することになる。通常の push や別アプリのタグで配布は行わない。
 
 以下はリリース時だけ行う例。main の先頭に対する Validate MVP の成功を確認し、未使用の版番号を選ぶ。不要な先頭ゼロやプレリリース表記は使用しない。既存タグを移動、削除、強制更新しない。

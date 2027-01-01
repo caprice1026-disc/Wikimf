@@ -14,6 +14,7 @@ ORIGIN = "https://wikimf.yurufuwasystem.dev"
 PROBE = """
 import httpx, re, ssl
 from urllib.parse import parse_qs, urlsplit
+from xml.etree import ElementTree
 
 origin = 'https://wikimf.yurufuwasystem.dev'
 headers = {'Host': urlsplit(origin).hostname, 'Origin': origin}
@@ -33,6 +34,17 @@ with httpx.Client(base_url='https://127.0.0.1', headers=headers, verify=ctx, tru
     assert policy.status_code == 200 and policy.headers['content-type'].startswith('text/html')
     assert 'privacy-v1' in policy.text and '/app/settings/privacy' in policy.text
     assert 'id="delete"' in policy.text and 'id="contact"' in policy.text
+    robots = client.get('/robots.txt')
+    assert robots.status_code == 200 and robots.headers['content-type'].startswith('text/plain')
+    assert robots.text.splitlines() == ['Sitemap: ' + origin + '/sitemap.xml']
+    sitemap = client.get('/sitemap.xml')
+    assert sitemap.status_code == 200 and sitemap.headers['content-type'].split(';')[0] in ('application/xml', 'text/xml')
+    root = ElementTree.fromstring(sitemap.content)
+    ns = '{http://www.sitemaps.org/schemas/sitemap/0.9}'
+    assert root.tag == ns + 'urlset' and len(root) == 2
+    for url, path in zip(root, ('/', '/privacy')):
+        assert url.tag == ns + 'url' and len(url) == 1 and url[0].tag == ns + 'loc'
+        assert len(url[0]) == 0 and url[0].text == origin + path
     assets = re.findall(r'(?:href|src)="(/assets/[^"]+)"', html)
     assert any(path.endswith('.js') for path in assets)
     for path in assets:
