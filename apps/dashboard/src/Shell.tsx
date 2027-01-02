@@ -72,6 +72,16 @@ function YurufuwaLink({ children }: { children: ReactNode }) {
   );
 }
 
+export function PublicFooter() {
+  return (
+    <footer className="public-footer">
+      <YurufuwaLink>ゆるふわシステム <span aria-hidden="true">↗</span></YurufuwaLink>
+      <a href="/privacy">プライバシーポリシー</a>
+      <p>wikimf は Wikipedia・Wikimedia Foundation とは独立した非公式サービスです。</p>
+    </footer>
+  );
+}
+
 export function BasicShell({ children }: { children: ReactNode }) {
   return (
     <div className="basic-shell">
@@ -85,11 +95,7 @@ export function BasicShell({ children }: { children: ReactNode }) {
         </div>
       </header>
       <main>{children}</main>
-      <footer>
-        <YurufuwaLink>ゆるふわシステム <span aria-hidden="true">↗</span></YurufuwaLink>
-        <a href="/privacy">プライバシーポリシー</a>
-        <p>wikimf は Wikipedia・Wikimedia Foundation とは独立した非公式サービスです。</p>
-      </footer>
+      <PublicFooter />
     </div>
   );
 }

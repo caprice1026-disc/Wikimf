@@ -483,6 +483,48 @@ async function checkYurufuwaLink(container) {
   assert.equal(await link.getAttribute('rel'), 'noopener noreferrer');
 }
 
+async function checkLanding() {
+  const start = requests.length;
+  const releases = 'https://github.com/caprice1026-disc/Wikimf/releases';
+  await page.goto(`${base}/`);
+  await page.getByRole('heading', { name: /Wikipedia の読書を/, level: 1 }).waitFor();
+  assert.equal(await page.getByRole('link', { name: 'Web ではじめる' }).getAttribute('href'), '/login');
+  const nav = page.getByRole('navigation', { name: 'ページ内メニュー' });
+  await nav.getByRole('link', { name: 'はじめ方' }).press('Enter');
+  await page.locator('#start:target').waitFor();
+  assert.equal(await page.locator('#start li').count(), 3);
+  await page.getByRole('link', { name: 'アプリをダウンロード' }).click();
+  await page.locator('#download:target').waitFor();
+  const download = page.locator('#download .button');
+  assert.equal(await download.count(), 2);
+  assert.equal(await download.first().getAttribute('href'),
+    releases + '/download/android-v0.1.8-staging.1/wikimf-0.1.8-staging.apk');
+  assert.equal(await download.last().getAttribute('href'),
+    releases + '/download/chrome-v0.2.0/wikimf-chrome-0.2.0.zip');
+  assert.equal(await page.getByRole('link', { name: /0\.2\.0 の導入手順/ }).getAttribute('href'),
+    releases + '/tag/chrome-v0.2.0');
+  const examples = page.getByRole('link', { name: /画面を拡大/ });
+  assert.equal(await examples.count(), 4);
+  for (const link of await examples.all()) {
+    await link.scrollIntoViewIfNeeded();
+    await link.locator('img').evaluate((img) => img.decode());
+    assert.ok(await link.evaluate((a) =>
+      a.origin === location.origin && a.href === a.querySelector('img').src && a.relList.contains('noopener')
+    ));
+  }
+  for (const width of [320, 390, 768, 1024]) {
+    await page.setViewportSize({ width, height: 740 });
+    await page.emulateMedia({ colorScheme: width === 320 ? 'dark' : 'light' });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `landing ${width}px`);
+    for (const action of await download.all()) {
+      const box = await action.boundingBox();
+      assert.ok(box.x >= 0 && box.x + box.width <= width && box.height >= 44);
+    }
+  }
+  assert.deepEqual(requests.slice(start), [], 'public landing does not read account data');
+  await page.setViewportSize({ width: 1440, height: 1000 });
+}
+
 async function checkLoginAndRedirects() {
   const policy = page.getByRole('link', { name: 'プライバシーポリシー', exact: true });
   await page.goto(`${base}/`);
@@ -672,6 +714,7 @@ async function checkArticleTarget(link) {
 
 async function checkFirstUseAndSearch() {
   const before = privacy;
+  const originalDevices = devices;
   const first = records.find((item) => item.article_id === article.article_id).article;
   const title = first.title;
   first.title = '固定記事';
@@ -768,6 +811,7 @@ async function checkFirstUseAndSearch() {
       await visibleBetweenBars(link);
       assert.ok(page.url().includes('wiki=jawiki'));
     }
+    devices = [];
     await link.press('Enter');
     const settings = page.getByRole('link', { name: 'アカウントの記録設定' });
     await settings.waitFor();
@@ -778,7 +822,38 @@ async function checkFirstUseAndSearch() {
   } finally {
     first.title = title;
     privacy = before;
+    devices = originalDevices;
     await page.setViewportSize({ width: 1440, height: 1000 });
+  }
+}
+
+async function checkArticleRecordingGuide() {
+  const original = devices;
+  const android = original[0];
+  const chrome = { ...android, source: 'chrome_extension', device_id: 'other' };
+  const revoked = { ...android, revoked: true };
+  const expired = { ...chrome, expires_at: now };
+  const guide = page.getByRole('link', { name: 'アカウントの記録設定' });
+  try {
+    for (const [items, visible] of [
+      [[android], false], [[revoked, chrome], false], [[expired], true], [[revoked], true],
+    ]) {
+      devices = items;
+      await page.goto(`${base}/app/articles/${article.article_id}`, { waitUntil: 'networkidle' });
+      await page.locator('.article-state').waitFor();
+      assert.equal(await guide.isVisible(), visible, JSON.stringify(items));
+    }
+    const failure = (route) => route.fulfill({ status: 503 });
+    await page.route('**/me/devices', failure);
+    try {
+      await page.reload({ waitUntil: 'networkidle' });
+      await page.locator('.article-state').waitFor();
+      assert.equal(await guide.count(), 0);
+    } finally {
+      await page.unroute('**/me/devices', failure);
+    }
+  } finally {
+    devices = original;
   }
 }
 
@@ -981,7 +1056,10 @@ async function checkIdenticalDevices() {
         assert.equal(mutations.length, start);
       } else {
         await dialog.getByRole('button', { name: '解除する', exact: true }).click();
-        await row.getByRole('button', { name: /解除済み.*222222-abcdef/ }).waitFor();
+        await page.getByText(/連携を解除しました/).waitFor();
+        await list.getByText('期限切れ', { exact: true }).waitFor();
+        assert.equal(await list.getByText(/222222-abcdef|解除済み/).count(), 0);
+        assert.equal(await rows.count(), 2);
       }
     }
     assert.deepEqual(mutations.slice(start).map(({ path, method }) => [path, method]), [
@@ -989,16 +1067,21 @@ async function checkIdenticalDevices() {
     ]);
     assert.deepEqual(devices.map((item) => item.revoked), [false, true, false]);
     assert.equal(await rows.first().getByRole('button').isEnabled(), true);
-    assert.equal(await rows.nth(1).getByRole('button').isDisabled(), true);
+    assert.equal(await rows.nth(1).getByRole('button').isEnabled(), true);
     devices.push({ ...chrome, device_id: '40000000-0000-4000-8000-111111abcdef' });
     devices.push({ ...chrome, device_id: 'incomplete' });
     await page.reload();
     await rows.first().getByText(/端末番号で区別できない/).waitFor();
-    for (const index of [0, 3, 4]) {
+    for (const index of [0, 2, 3]) {
       const row = rows.nth(index);
       assert.ok(await row.getByRole('button').isDisabled());
       assert.equal(await row.getByRole('link').getAttribute('href'), '/privacy#contact');
     }
+    devices = devices.filter((device) => device.revoked);
+    await page.reload();
+    await list.getByText('現在、連携している端末はありません。').waitFor();
+    assert.equal(await rows.count(), 0);
+    assert.equal(await list.locator('.device-hint').count(), 0);
   } finally {
     devices = before;
     await page.setViewportSize({ width: 1440, height: 1000 });
@@ -1546,9 +1629,11 @@ async function checkHistoryAndAccountDeletion() {
 try {
   await mkdir(new URL('../output/', import.meta.url), { recursive: true });
   await checkPublicProfile();
+  await checkLanding();
   await checkLoginAndRedirects();
   await checkOverviewAndSearch();
   await checkFirstUseAndSearch();
+  await checkArticleRecordingGuide();
   await checkAchievementsAndRoutes();
   await checkLibraryAndArticleState();
   await checkPrivacyAndAccount();
@@ -1561,6 +1646,10 @@ try {
   await checkHistoryAndAccountDeletion();
   assert.deepEqual(problems, [], 'no uncaught browser errors');
   const verified = [
+    'landing-downloads-local-screenshots-and-no-account-requests',
+    'landing-mobile-width-and-touch-targets',
+    'article-guide-only-without-current-devices',
+    'revoked-devices-hidden-and-empty-list',
     'yurufuwa-site-links',
     'system-appearance',
     'unsaved-privacy-in-viewport',

@@ -1,13 +1,24 @@
 # Chrome MV3 client
 
-## Chrome Web Store 用 ZIP
+## Chrome 拡張機能の公開版
 
-リポジトリのルートで Node.js 24 と Python 3.10 以上を使います。次のコマンドで検査済みの `apps/extension/dist-store/wikimf-chrome-0.1.6.zip` を作ります。ストアへの送信は行いません。
+[GitHub Releases の導入手順と ZIP](https://github.com/caprice1026-disc/Wikimf/releases/tag/chrome-v0.2.0)を利用してください。パソコンの Chrome 114 以上で使えます。以前の LAN 検証版とは接続先が異なります。
+
+1. `wikimf-chrome-0.2.0.zip` を保存して展開し、フォルダーを残しておきます。
+2. `chrome://extensions/` を開き、「デベロッパー モード」をオンにします。「パッケージ化されていない拡張機能を読み込む」で `manifest.json` があるフォルダーを選びます。
+3. wikimf を開き、「アカウントと連携」を選びます。拡張に表示された8文字のコードを Web の確認ページに入力し、自分の端末だけを承認します。
+4. Web の「記録と公開設定」で「全端末からのクラウド記録」をオンにして「設定を保存」を押します。拡張を開き直し、「この端末の新しい記録と送信を許可」もオンにします。
+
+この ZIP は手動で更新する方式です。未送信の記録は更新前に同期してください。Chrome ウェブストアでの配布が始まったら、公開ページの入手先を切り替えます。
+
+## 公開用 ZIP の作成と検査
+
+リポジトリのルートで Node.js 24 と Python 3.10 以上を使います。次のコマンドで検査済みの `apps/extension/dist-store/wikimf-chrome-0.2.0.zip` を作ります。ストアへの送信は行いません。
 
 ```powershell
 npm.cmd --prefix apps/extension test
 npm.cmd --prefix apps/extension run build:store
-python apps/extension/package_store.py --check apps/extension/dist-store/wikimf-chrome-0.1.6.zip
+python apps/extension/package_store.py --check apps/extension/dist-store/wikimf-chrome-0.2.0.zip
 ```
 
 配布用は毎回空の作業ディレクトリから作り、検査に通った ZIP だけを置き換えます。API は `https://wikimf.yurufuwasystem.dev/api/v1`、Dashboard は `https://wikimf.yurufuwasystem.dev/app` です。別の `WIKIMF_API_ORIGIN`、`WIKIMF_DASHBOARD_ORIGIN`、LAN モード、独自の `WIKIMF_EXTENSION_OUTPUT` が残っていると失敗します。失敗時には以前の ZIP が残るため、成功したコマンドの成果物を使用します。ZIP には manifest.json が直下にあり、収録ファイル、接続先、スクリプト、権限、シークレットモードの無効化を検査します。

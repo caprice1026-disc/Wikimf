@@ -16,6 +16,7 @@ import { AuthContext, useAuth, useSession } from './auth';
 import { BasicShell, AppShell, MorePage } from './Shell';
 import { OverviewPage, AchievementsPage } from './Overview';
 import { ActivityPage, LibraryPage, StatsPage } from './Records';
+import { LandingPage } from './Landing';
 import { ArticlePage } from './Article';
 import { AccountPage, PairingPage } from './Settings';
 import { PrivacyPage } from './Privacy';
@@ -96,52 +97,6 @@ function RequireAuth() {
       </BasicShell>
     );
   return user.data ? <Outlet /> : <Navigate to="/login" replace />;
-}
-
-function LandingPage() {
-  return (
-    <BasicShell>
-      <section className="landing-hero">
-        <div>
-          <p className="eyebrow">Wikipedia 読書記録</p>
-          <h1>
-            読み歩いた先に、
-            <br />
-            あなたの知識ログ。
-          </h1>
-          <p className="landing-description">
-            気になる言葉をたどって出会った記事も、何度も読み返した記事も。Wikipedia
-            の読書を一か所で振り返れます。
-          </p>
-          <Link className="button" to="/login">
-            読書ログをはじめる <Icon name="arrow" />
-          </Link>
-          <p className="privacy-note">
-            <Icon name="lock" />
-            読書履歴は、最初から非公開。
-          </p>
-        </div>
-        <img src={journal} width="1536" height="1024" alt="" />
-      </section>
-      <section className="landing-features">
-        <article>
-          <Icon name="book" />
-          <h2>読む端末を連携する</h2>
-          <p>Android アプリか Chrome 拡張に表示された8文字のコードを Web で入力します。</p>
-        </article>
-        <article>
-          <Icon name="history" />
-          <h2>読んだところから振り返る</h2>
-          <p>日本語と英語の Wikipedia が対象です。読書時間や読んだ範囲を振り返り、読了の判定を直せます。</p>
-        </article>
-        <article>
-          <Icon name="shield" />
-          <h2>記録を自分で管理する</h2>
-          <p>クラウド記録は最初はオフです。記録を始める時期や公開範囲を自分で選べます。</p>
-        </article>
-      </section>
-    </BasicShell>
-  );
 }
 
 function LoginPage() {

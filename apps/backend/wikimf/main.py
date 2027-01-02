@@ -63,7 +63,7 @@ def _check_production_config(api_origin, dashboard, url, oidc_secret):
 
 def create_app(database_url=None, mediawiki=None):
     production = os.getenv("ENVIRONMENT", "development") == "production"
-    app = FastAPI(title="wikimf",version="0.1.0",openapi_url=None if production else "/openapi.json")
+    app = FastAPI(title="wikimf",version="0.2.0",openapi_url=None if production else "/openapi.json")
     engine, factory = database(database_url)
     app.state.engine, app.state.sessions = engine, factory
     app.state.mediawiki = mediawiki or MediaWikiClient(os.getenv("WIKIMEDIA_USER_AGENT", "wikimf/0.1 (https://github.com/caprice1026-disc/Wikimf)"))

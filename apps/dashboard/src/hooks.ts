@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { request } from './api';
+import type { Device } from './types';
 
 type ResourceResult<T> = { path: string; revision: number; data?: T; error?: unknown };
 
@@ -41,6 +42,15 @@ export function useResource<T>(path: string | null) {
     },
     reload: () => setRevision((value) => value + 1),
   };
+}
+
+export function useLinkedDevices() {
+  const { data, loading, error, reload } = useResource<{ items: Device[] }>('/me/devices');
+  return { data: data?.items.filter((device) => !device.revoked), loading, error, reload };
+}
+
+export function deviceExpired(device: Device) {
+  return Date.parse(device.expires_at) <= Date.now();
 }
 
 export function useMutation() {
