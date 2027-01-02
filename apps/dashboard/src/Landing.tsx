@@ -9,7 +9,9 @@ import chrome from './chrome-link.png';
 const releases = 'https://github.com/caprice1026-disc/Wikimf/releases';
 const androidTag = 'android-v0.1.8-staging.1';
 const androidApk = `${releases}/download/${androidTag}/wikimf-0.1.8-staging.apk`;
-const chromeDownload = releases;
+const chromeVersion = '0.2.0';
+const chromeTag = `chrome-v${chromeVersion}`;
+const chromeDownload = `${releases}/download/${chromeTag}/wikimf-chrome-${chromeVersion}.zip`;
 
 function Introduction() {
   return (
@@ -69,11 +71,13 @@ function Downloads() {
         <article>
           <div>
             <h3><Icon name="extension" />Chrome 拡張機能</h3>
-            <p>パソコンの Chrome で、いつものように Wikipedia を読みながら記録できます。拡張を開き「アカウントと連携」を選びます。</p>
+            <p>パソコンの Chrome で、いつものように Wikipedia を読みながら記録できます。ZIP を展開して拡張機能を追加し、「アカウントと連携」を選びます。</p>
             <a className="button" href={chromeDownload}>
-              Chrome 版の配布先 <Icon name="external" />
+              <Icon name="download" />Chrome 版を入手（ZIP）
             </a>
-            <p className="distribution">GitHub Releases · 公開版を準備中です。LAN 検証版は使用できません。</p>
+            <p className="distribution">
+              Chrome 114 以上 · <a href={`${releases}/tag/${chromeTag}`}>{chromeVersion} の導入手順 <Icon name="external" /></a>
+            </p>
           </div>
           <a className="platform-preview" href={chrome} target="_blank" rel="noopener" aria-label="Chrome 拡張の画面を拡大（新しいタブ）">
             <img src={chrome} width="720" height="904" loading="lazy" alt="Chrome 拡張のポップアップ。「アカウントと連携」と確認コードの案内" />

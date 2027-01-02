@@ -499,7 +499,10 @@ async function checkLanding() {
   assert.equal(await download.count(), 2);
   assert.equal(await download.first().getAttribute('href'),
     releases + '/download/android-v0.1.8-staging.1/wikimf-0.1.8-staging.apk');
-  assert.equal(await download.last().getAttribute('href'), releases);
+  assert.equal(await download.last().getAttribute('href'),
+    releases + '/download/chrome-v0.2.0/wikimf-chrome-0.2.0.zip');
+  assert.equal(await page.getByRole('link', { name: /0\.2\.0 の導入手順/ }).getAttribute('href'),
+    releases + '/tag/chrome-v0.2.0');
   const examples = page.getByRole('link', { name: /画面を拡大/ });
   assert.equal(await examples.count(), 4);
   for (const link of await examples.all()) {
