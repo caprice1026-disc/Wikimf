@@ -1,0 +1,409 @@
+/* Public site. The dashboard and login keep their own page widths. */
+.landing {
+  --page: min(72rem, 90%);
+  --sky: #ccf2e9;
+  --horizon: #fdfbe2;
+  --ink: #123c32;
+  background: var(--surface);
+}
+:root[data-theme='dark'] .landing {
+  --sky: #0b342f;
+  --horizon: #154443;
+  --ink: #edfff4;
+}
+.landing > header {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  width: var(--page);
+  margin-inline: auto;
+  padding-block: max(1.25rem, env(safe-area-inset-top)) 1.25rem;
+}
+.landing .wordmark {
+  margin-right: auto;
+  color: var(--ink);
+}
+.landing nav {
+  display: flex;
+  gap: 1.75rem;
+}
+.landing nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.landing .theme-toggle {
+  background: transparent;
+  color: var(--ink);
+}
+.landing .theme-toggle:hover {
+  background: var(--surface);
+}
+.landing .button {
+  min-height: 48px;
+  font-size: 1rem;
+  padding-inline: 1.5rem;
+}
+.landing > header .button {
+  min-height: 44px;
+  padding-inline: 1.125rem;
+  font-size: 0.9375rem;
+}
+.welcome {
+  text-align: center;
+  position: relative;
+  isolation: isolate;
+  padding: clamp(2.75rem, 5.3vw, 5rem) 5% 0;
+}
+.welcome::before,
+.welcome::after {
+  content: '';
+  inset: -15rem 0 0;
+  position: absolute;
+  z-index: -1;
+  background: linear-gradient(transparent 80%, var(--surface) 98%),
+    radial-gradient(ellipse at 50% 25%, var(--surface), transparent 65%),
+    linear-gradient(var(--sky) 22%, var(--horizon) 80%);
+}
+.welcome::after {
+  inset: auto 0 0;
+  height: 79%;
+  background: linear-gradient(transparent 65%, var(--surface) 95%), url('./hills.svg') center / 100% 100% no-repeat;
+}
+:root[data-theme='dark'] .welcome::after {
+  opacity: 0.42;
+}
+.welcome h1 {
+  font-size: clamp(2rem, 4.3vw, 4rem);
+  line-height: 1.3;
+  font-weight: 750;
+  color: var(--ink);
+  text-wrap: balance;
+  letter-spacing: -0.045em;
+}
+.welcome h1 span {
+  color: var(--accent);
+}
+.welcome > h1 + p {
+  font-size: clamp(1rem, 1.4vw, 1.1875rem);
+  margin: 1.375rem auto 1.875rem;
+  line-height: 1.9;
+  color: var(--ink);
+  text-wrap: balance;
+}
+.welcome-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.875rem;
+}
+.welcome-actions .button {
+  min-height: 54px;
+}
+.download-jump {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--surface);
+}
+.welcome .privacy-note {
+  justify-content: center;
+  text-wrap: balance;
+}
+.dashboard-preview {
+  position: relative;
+  width: min(100%, 58rem);
+  margin: clamp(3rem, 5vw, 5rem) auto 0;
+}
+.dashboard-preview a,
+.platform-preview {
+  cursor: zoom-in;
+}
+.dashboard-preview a {
+  display: block;
+  overflow: hidden;
+  border: clamp(3px, 0.5vw, 8px) solid #fff;
+  border-radius: clamp(9px, 1.6vw, 24px);
+  box-shadow: 0 0 0 1px #0f46251f, 0 18px 55px -18px #0c3b3859, 0 4px 12px #123c3212;
+}
+.dashboard-preview img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.dashboard-preview a:first-child {
+  width: 90%;
+}
+.dashboard-preview a:last-of-type {
+  position: absolute;
+  bottom: 1.875rem;
+  right: 0;
+  width: 23%;
+  border-color: #12241f;
+  border-radius: clamp(11px, 2.1vw, 32px);
+}
+.dashboard-preview figcaption {
+  padding-top: 2.5rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.landing h2 {
+  font-size: clamp(1.75rem, 3vw, 2.625rem);
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: -0.035em;
+  color: var(--ink);
+  text-wrap: balance;
+  text-align: center;
+}
+.landing h3 {
+  font-size: clamp(1.25rem, 1.8vw, 1.5rem);
+  font-weight: 650;
+}
+.landing main > section:not(.welcome) {
+  padding: clamp(3.5rem, 6vw, 6rem) 5%;
+  font-size: 1rem;
+  line-height: 1.9;
+  color: var(--muted);
+}
+.reading-story,
+.downloads > p {
+  text-align: center;
+  text-wrap: balance;
+}
+.reading-story p {
+  max-width: 39em;
+  margin: 1.125rem auto;
+}
+.reading-story a,
+.start-guide a,
+.distribution a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  min-height: 44px;
+  font-weight: 600;
+}
+.start-guide {
+  background: var(--bg);
+}
+.start-guide ol,
+.platforms {
+  display: grid;
+  gap: 1.5rem;
+  max-width: 68rem;
+  margin: 2.75rem auto 0;
+}
+.start-guide ol {
+  list-style: none;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3rem;
+  padding: 0;
+}
+.start-guide li {
+  counter-increment: step;
+  position: relative;
+}
+.start-guide li::before {
+  content: counter(step, decimal-leading-zero);
+  display: grid;
+  place-items: center;
+  height: 3rem;
+  width: 3rem;
+  margin-bottom: 0.75rem;
+  font-size: 1.25rem;
+  font-weight: 650;
+  color: var(--on-primary-container);
+  background: var(--primary-container);
+  border-radius: 50%;
+}
+.start-guide li:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  top: 1.5rem;
+  left: 4rem;
+  right: -2rem;
+  border-top: 2px dashed var(--line);
+}
+.start-guide p {
+  margin-top: 0.5rem;
+}
+.downloads > p {
+  margin-top: 0.75rem;
+}
+.platforms {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.platforms article {
+  background: var(--bg);
+  border-radius: 2rem;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 1.25rem;
+}
+.platforms article > div:first-child {
+  padding: clamp(1.25rem, 3vw, 2.75rem) clamp(1.25rem, 3vw, 2.75rem) 0;
+}
+.platforms h3 {
+  display: flex;
+  gap: 0.625rem;
+  align-items: center;
+  color: var(--ink);
+  margin-bottom: 0.875rem;
+}
+.platforms h3 svg {
+  color: var(--accent);
+  width: 1.2em;
+  height: 1.2em;
+}
+.platforms .button {
+  margin-top: 1.5rem;
+  max-width: 100%;
+}
+.platforms .distribution {
+  font-size: 0.875rem;
+  margin-top: 0.5rem;
+}
+.distribution svg {
+  width: 1em;
+  height: 1em;
+}
+.platform-preview {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  height: clamp(18rem, 28vw, 24rem);
+  padding-top: 1.5rem;
+  overflow: hidden;
+  outline-offset: -5px;
+  background: linear-gradient(transparent, var(--primary-container));
+}
+.platform-preview img {
+  width: min(76%, 20rem);
+  height: auto;
+  border-radius: 1rem 1rem 0 0;
+  box-shadow: 0 1rem 2.5rem #154e422b;
+}
+.platforms article:first-child img {
+  border: 6px solid #172923;
+  border-radius: 2rem 2rem 0 0;
+}
+.platforms article:last-child .platform-preview {
+  background: linear-gradient(transparent, var(--tertiary-container));
+}
+.landing .public-footer {
+  width: var(--page);
+  margin: auto;
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 55rem) {
+  .start-guide ol {
+    grid-template-columns: 1fr;
+    max-width: 36rem;
+    gap: 1.5rem;
+    margin-top: 1.75rem;
+  }
+  .start-guide li {
+    padding-left: 4rem;
+  }
+  .start-guide li::before {
+    position: absolute;
+    left: 0;
+  }
+  .start-guide li:not(:last-child)::after {
+    left: 1.5rem;
+    right: auto;
+    top: 3.5rem;
+    bottom: -1rem;
+    border: 0;
+    border-left: 2px dashed var(--line);
+  }
+  .welcome h1 {
+    font-size: clamp(1.8rem, 6.8vw, 3rem);
+  }
+  .welcome h1 span {
+    display: block;
+  }
+  .welcome::after {
+    height: 60%;
+  }
+}
+@media (max-width: 45rem) {
+  .landing > header {
+    gap: 0.375rem;
+    padding-top: max(1rem, env(safe-area-inset-top));
+    flex-wrap: wrap;
+  }
+  .landing .wordmark {
+    font-size: 1.5rem;
+    gap: 0.375rem;
+  }
+  .landing .wordmark img {
+    width: 2rem;
+  }
+  .landing > header .button {
+    padding-inline: 0.875rem;
+  }
+  .landing > header .button svg {
+    display: none;
+  }
+  .landing nav {
+    order: 1;
+    width: 100%;
+    justify-content: center;
+    font-size: 0.875rem;
+    border-top: 1px solid color-mix(in srgb, var(--accent) 18%, transparent);
+    margin-top: 0.5rem;
+  }
+  .welcome {
+    padding-top: 1.25rem;
+  }
+  .welcome > h1 + p {
+    font-size: 0.9375rem;
+    max-width: 28em;
+  }
+  .welcome-actions {
+    gap: 0.75rem;
+  }
+  .welcome-actions .button {
+    min-height: 48px;
+    width: min(100%, 17rem);
+  }
+  .welcome .privacy-note {
+    font-size: 0.75rem;
+  }
+  .welcome::after {
+    height: 36%;
+  }
+  .dashboard-preview {
+    margin-top: 2.25rem;
+  }
+  .dashboard-preview a:first-child {
+    width: 94%;
+  }
+  .dashboard-preview a:last-of-type {
+    width: 26%;
+  }
+  .platforms {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 32rem;
+  }
+  .platform-preview {
+    height: clamp(16rem, 85vw, 23rem);
+  }
+  .platforms .button {
+    font-size: 0.9375rem;
+    padding-inline: 1rem;
+  }
+  .reading-story p,
+  .start-guide p,
+  .platforms p {
+    font-size: 0.9375rem;
+    text-align: left;
+  }
+}

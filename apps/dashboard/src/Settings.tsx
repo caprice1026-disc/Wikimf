@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ApiError, mutate, setCsrfToken } from './api';
-import { useMutation, useResource } from './hooks';
+import { deviceExpired, useLinkedDevices, useMutation, useResource } from './hooks';
 import { codeDeadline, dateTime, sourceLabel } from './format';
 import { ConfirmDialog, EmptyState, MutationNotice, PageHeader, Resource } from './components';
 import { Brand, ThemeButton } from './Shell';
 import { useAuth, useTimezone } from './auth';
 import { Icon } from './icons';
-import type { Device, DeviceLink, Page } from './types';
+import type { Device, DeviceLink } from './types';
 
 export function SettingsTabs() {
   return (
@@ -50,16 +50,11 @@ function deviceNumber(device: Device) {
 function ambiguous(device: Device, devices: Device[]) {
   const number = deviceNumber(device);
   return !number || devices.some((other) =>
-    !other.revoked && other.device_id !== device.device_id && deviceNumber(other) === number
+    other.device_id !== device.device_id && deviceNumber(other) === number
   );
 }
 
-function deviceExpired(device: Device) {
-  return Date.parse(device.expires_at) <= Date.now();
-}
-
 function deviceStatus(device: Device, timezone: string) {
-  if (device.revoked) return '解除済み';
   if (deviceExpired(device)) return '期限切れ';
   return device.last_used_at
     ? `読書記録の最終送信 ${dateTime(device.last_used_at, timezone)}`
@@ -68,14 +63,14 @@ function deviceStatus(device: Device, timezone: string) {
 
 export function AccountPage() {
   const { user, privacy, displayName, unconfirmed } = useAuth();
-  const devices = useResource<Page<Device>>('/me/devices');
+  const devices = useLinkedDevices();
   const timezone = useTimezone();
   const mutation = useMutation();
   const [confirmation, setConfirmation] = useState<{ device: Device; details: string }>();
   const lan = import.meta.env.VITE_LAN_TEST_MODE === '1';
 
   async function unlink() {
-    if (!confirmation || !devices.data || ambiguous(confirmation.device, devices.data.items)) return;
+    if (!confirmation || !devices.data || ambiguous(confirmation.device, devices.data)) return;
     const path = `/me/devices/${confirmation.device.device_id}`;
     if (await mutation.run(() => mutate(path, 'DELETE'), '連携を解除しました。')) {
       setConfirmation(undefined);
@@ -124,29 +119,28 @@ export function AccountPage() {
           Android アプリでは「アカウント」から「ログインを始める」を、Chrome 拡張では「アカウントと連携」を選びます。
           Web の確認ページに8文字のコードを入力し、端末を承認してください。
         </p>
-        <p className="device-hint">
-          解除する前に、拡張の「連携情報・表示名」か Android の「アカウント」で端末番号を確認してください。
-          必要な記録は解除前に同期してください。再連携しても、以前の未送信記録は引き継げません。
-          端末内の履歴や未送信記録も消したい場合は、先に各端末で削除してください。
-        </p>
         <Resource value={devices}>
           {(data) =>
-            data.items.length ? (
+            data.length ? (
               <div className="management-list">
-                {data.items.map((device) => {
+                <p className="device-hint">
+                  解除する前に、拡張の「連携情報・表示名」か Android の「アカウント」で端末番号を確認してください。
+                  必要な記録は解除前に同期してください。再連携しても、以前の未送信記録は引き継げません。
+                  端末内の履歴や未送信記録も消したい場合は、先に各端末で削除してください。
+                </p>
+                {data.map((device) => {
                   const number = deviceNumber(device);
                   const linkedAt = `${sourceLabel(device.source)} · ${dateTime(device.created_at, timezone)} 連携`;
                   const numberLabel = `端末番号 ${number ?? '不明'}`;
                   const details = `${linkedAt} · ${numberLabel}`;
-                  const blocked = !device.revoked && ambiguous(device, data.items);
+                  const blocked = ambiguous(device, data);
                   const status = deviceStatus(device, timezone);
-                  const label = device.revoked ? '解除済み' : '端末を解除';
                   return (
                     <div className="management-row" key={device.device_id}>
                       <div>
                         <strong>{device.display_name}</strong>
                         <p>{linkedAt} · <span className="device-number">{numberLabel}</span></p>
-                        {!device.revoked && <p>{status}</p>}
+                        <p>{status}</p>
                         {blocked && (
                           <p className="warning-note">
                             端末番号で区別できないため解除できません。
@@ -156,14 +150,14 @@ export function AccountPage() {
                       </div>
                       <button
                         className="secondary"
-                        disabled={mutation.busy || device.revoked || blocked}
-                        aria-label={`${label}　${device.display_name}　${details}${device.revoked ? '' : '　' + status}`}
+                        disabled={mutation.busy || blocked}
+                        aria-label={`端末を解除　${device.display_name}　${details}　${status}`}
                         onClick={() => {
                           mutation.clear();
                           setConfirmation({ device, details });
                         }}
                       >
-                        {label}
+                        端末を解除
                       </button>
                     </div>
                   );
@@ -172,7 +166,7 @@ export function AccountPage() {
             ) : (
               <EmptyState
                 heading="h3"
-                title="まだ端末が連携されていません。"
+                title="現在、連携している端末はありません。"
                 description="Reader または拡張から連携すると、ここで確認できます。"
               />
             )

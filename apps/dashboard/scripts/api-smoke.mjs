@@ -27,7 +27,7 @@ try {
   assert.ok(Object.hasOwn(me, 'recent_auth_until'), 'actual API provides authentication freshness');
 
   await page.goto(`${base}/app`);
-  await page.getByRole('heading', { name: 'Recent reading', exact: true }).waitFor();
+  await page.getByRole('heading', { name: '最近読んだ記事', exact: true }).waitFor();
   await page.waitForLoadState('networkidle');
   assert.equal(await page.locator('[role=alert]').count(), 0);
   await mkdir(new URL('../output/', import.meta.url), { recursive: true });
@@ -129,7 +129,9 @@ try {
   await ownDevice.getByRole('button', { name: new RegExp('^端末を解除.*' + number) }).click();
   await page.getByRole('dialog').getByText(new RegExp('端末番号 ' + number)).waitFor();
   await page.getByRole('dialog').getByRole('button', { name: '解除する', exact: true }).click();
-  await ownDevice.getByRole('button', { name: new RegExp('^解除済み.*' + number) }).waitFor();
+  await page.getByText(/連携を解除しました/).waitFor();
+  await page.locator('#devices .skeleton-list').waitFor({ state: 'detached' });
+  assert.equal(await ownDevice.count(), 0, 'revoked device is hidden after refresh');
   const rejected = await fetch(`${fixture.api_origin}/api/v1/me`, { headers: { Authorization: `Bearer ${exchange.token}` } });
   assert.equal(rejected.status, 401, 'revoked own device is rejected by actual API');
 

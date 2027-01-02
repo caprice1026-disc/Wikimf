@@ -12,7 +12,7 @@ import {
   stateLabels,
 } from './components';
 import { duration, number } from './format';
-import { useMutation, useResource } from './hooks';
+import { deviceExpired, useLinkedDevices, useMutation, useResource } from './hooks';
 import type { ReadingRecord, ReadingState } from './types';
 
 export function ArticlePage() {
@@ -30,6 +30,7 @@ export function ArticlePage() {
   const { articleId } = useParams();
   const timezone = useTimezone();
   const value = useResource<ReadingRecord>(`/me/articles/${articleId}`);
+  const devices = useLinkedDevices();
   const mutation = useMutation();
   const navigate = useNavigate();
   const [confirm, setConfirm] = useState(false);
@@ -85,10 +86,12 @@ export function ArticlePage() {
                 )
               }
             />
-            <p className="muted small recording-guide">
-              <Link to="/app/settings/privacy#recording">アカウントの記録設定</Link>
-              「全端末からのクラウド記録」をオンにして「設定を保存」を押してください。Chrome 拡張を使う場合は拡張でも記録をオンにします。
-            </p>
+            {devices.data?.every(deviceExpired) && (
+              <p className="muted small recording-guide">
+                <Link to="/app/settings/privacy#recording">アカウントの記録設定</Link>
+                Android アプリか Chrome 拡張を連携し、「全端末からのクラウド記録」をオンにして「設定を保存」を押してください。Chrome 拡張では拡張側でも記録をオンにします。
+              </p>
+            )}
             <section className="article-state">
               <StatusChip state={data.effective_state} />
               <span>{data.manual_state ? '手動設定' : '自動推定'}</span>

@@ -6,6 +6,7 @@ import './styles.css';
 import './navigation.css';
 import './journal.css';
 import './screens.css';
+import './landing.css';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
